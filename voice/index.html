@@ -1,0 +1,1149 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#2b54c6">
+<title>음성 정리</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap">
+<style>
+/* 한 손으로 쓰는 단일 열 도구: 양식 → 말하기 → 받아쓴 말 → 정리된 .md. 설정에서 AI 회사와 키를 고른다 */
+:root {
+  --bg: #f3f5f8; --surface: #ffffff; --ink: #17202b; --muted: #5a6576; --line: #d8dee7;
+  --accent: #2b54c6; --accent-ink: #ffffff; --soft: #e6ecf9;
+  --rec: #cc3d35; --rec-ink: #ffffff; --rec-ring: rgba(204, 61, 53, 0.28); --ok: #22744d;
+  --font: "IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1319; --surface: #171d26; --ink: #e3e8ef; --muted: #97a2b2; --line: #28313e;
+    --accent: #88a3f2; --accent-ink: #0f1319; --soft: #1c2740; --rec: #ff6d62; --rec-ink: #1d0b09;
+    --rec-ring: rgba(255, 109, 98, 0.3); --ok: #62c491; color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.6 var(--font); -webkit-text-size-adjust: 100%; }
+.wrap {
+  max-width: 560px; margin: 0 auto; display: grid; gap: 16px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-top: calc(18px + env(safe-area-inset-top, 0px));
+  padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+}
+header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+h1 { margin: 0; font-size: 1.3rem; font-weight: 600; letter-spacing: -0.01em; }
+h2 { margin: 0; font-size: 1rem; font-weight: 600; }
+.tabs { display: inline-flex; gap: 2px; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 3px; }
+.tabs button { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 0.88rem; padding: 6px 13px; border-radius: 999px; cursor: pointer; }
+.tabs button[aria-selected="true"] { background: var(--ink); color: var(--bg); }
+.view { display: grid; gap: 16px; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; display: grid; gap: 12px; min-width: 0; }
+.label { font-size: 0.78rem; font-weight: 500; color: var(--muted); letter-spacing: 0.04em; }
+.hint { font-size: 0.84rem; color: var(--muted); }
+.chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.chip { font: inherit; font-size: 0.9rem; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--ink); cursor: pointer; }
+.chip[aria-pressed="true"] { background: var(--soft); border-color: var(--accent); font-weight: 500; }
+.mic-row { display: flex; align-items: center; gap: 16px; }
+.mic { flex: none; width: 76px; height: 76px; border-radius: 50%; border: 0; background: var(--rec); color: var(--rec-ink); display: grid; place-items: center; cursor: pointer; }
+.mic svg { width: 30px; height: 30px; }
+.mic.on { animation: pulse 1.6s ease-out infinite; }
+.mic:disabled { opacity: 0.45; cursor: not-allowed; animation: none; }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 var(--rec-ring); } 100% { box-shadow: 0 0 0 16px transparent; } }
+@media (prefers-reduced-motion: reduce) { .mic.on { animation: none; box-shadow: 0 0 0 6px var(--rec-ring); } }
+.mic-info { display: grid; gap: 2px; min-width: 0; }
+.timer { font-family: var(--mono); font-size: 1.55rem; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.state { font-size: 0.9rem; color: var(--muted); }
+.partial { min-height: 1.6em; color: var(--muted); font-size: 0.95rem; overflow-wrap: anywhere; }
+textarea, input[type="text"], input[type="password"], input[type="url"], select {
+  width: 100%; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
+}
+textarea { min-height: 180px; resize: vertical; line-height: 1.65; }
+input.mono { font-family: var(--mono); font-size: 0.86rem; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.grow { flex: 1; min-width: 0; }
+.count { font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.btn { font: inherit; font-weight: 500; font-size: 0.92rem; border-radius: 10px; padding: 9px 15px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+.btn.small { font-size: 0.82rem; padding: 6px 11px; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.btn.danger { color: var(--rec); border-color: var(--rec); }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.link { font: inherit; font-size: 0.86rem; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+button:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.notice { font-size: 0.88rem; background: var(--soft); border-radius: 10px; padding: 10px 12px; }
+.msg { font-size: 0.88rem; color: var(--muted); min-height: 1.4em; overflow-wrap: anywhere; }
+.msg.err { color: var(--rec); }
+.msg.ok { color: var(--ok); }
+.using { font-size: 0.84rem; color: var(--muted); }
+.using b { color: var(--ink); font-weight: 500; }
+
+.note-head { display: grid; gap: 2px; min-width: 0; }
+.note-head .eyebrow { font-size: 0.78rem; color: var(--muted); letter-spacing: 0.04em; }
+.filename { font-family: var(--mono); font-size: 0.78rem; color: var(--muted); overflow-wrap: anywhere; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { font: inherit; font-size: 0.82rem; border: 0; background: transparent; color: var(--muted); padding: 5px 10px; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--soft); color: var(--ink); }
+.md { display: grid; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.md h3 { margin: 0; font-size: 1.18rem; font-weight: 600; }
+.md h4 { margin: 8px 0 0; font-size: 0.95rem; font-weight: 600; color: var(--muted); }
+.md p { margin: 0; }
+.md ul { margin: 0; padding-left: 1.2em; display: grid; gap: 2px; }
+.md li.task { list-style: none; margin-left: -1.2em; display: flex; gap: 8px; align-items: baseline; }
+.md li.task span.box { flex: none; width: 0.85em; height: 0.85em; border: 1.5px solid var(--muted); border-radius: 3px; transform: translateY(1px); }
+.md details { border-left: 3px solid var(--line); padding-left: 12px; color: var(--muted); }
+.md summary { cursor: pointer; color: var(--ink); font-weight: 500; }
+.md details p { margin-top: 6px; }
+.md .meta { font-family: var(--mono); font-size: 0.76rem; color: var(--muted); }
+pre.src { margin: 0; font-family: var(--mono); font-size: 0.8rem; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 12px; max-height: 60vh; overflow: auto; }
+.example-tag { justify-self: start; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.06em; color: var(--accent); border: 1px solid var(--accent); border-radius: 999px; padding: 1px 8px; }
+audio { width: 100%; }
+
+.list { display: grid; gap: 8px; }
+.item { display: grid; gap: 2px; text-align: left; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; cursor: pointer; font: inherit; color: inherit; min-width: 0; }
+.item .t { font-weight: 600; overflow-wrap: anywhere; }
+.item .m { font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.empty { color: var(--muted); font-size: 0.92rem; padding: 8px 2px; }
+
+.prov { border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
+.prov > summary { list-style: none; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 11px 14px; cursor: pointer; }
+.prov > summary::-webkit-details-marker { display: none; }
+.prov .pname { font-weight: 500; }
+.prov .pstate { flex: none; white-space: nowrap; font-size: 0.8rem; color: var(--muted); }
+.prov .pstate.on { color: var(--ok); }
+.prov .pbody { display: grid; gap: 10px; padding: 0 14px 14px; }
+.pick { display: grid; gap: 6px; }
+.pick-row { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.3fr); gap: 8px; }
+@media (max-width: 380px) { .pick-row { grid-template-columns: 1fr; } }
+fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
+.radio { display: flex; gap: 10px; align-items: flex-start; font-size: 0.92rem; }
+.radio input { margin-top: 5px; accent-color: var(--accent); }
+.radio small { display: block; color: var(--muted); font-size: 0.8rem; }
+
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); background: var(--ink); color: var(--bg); padding: 9px 16px; border-radius: 999px; font-size: 0.88rem; max-width: calc(100% - 32px); z-index: 20; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>음성 정리</h1>
+    <div class="tabs" role="tablist" aria-label="화면">
+      <button id="tab-make" role="tab" aria-selected="true">정리하기</button>
+      <button id="tab-list" role="tab" aria-selected="false">기록</button>
+      <button id="tab-set" role="tab" aria-selected="false">설정</button>
+    </div>
+  </header>
+
+  <!-- 정리하기 -->
+  <section class="view" id="view-make">
+    <div class="notice" id="need-key" hidden>먼저 <button class="link" id="go-set">설정</button>에서 AI 회사 하나의 API 키를 넣어 주세요. DeepSeek, Claude, OpenAI, Gemini 등 무엇이든 됩니다.</div>
+    <div class="panel">
+      <span class="label">양식</span>
+      <div class="chips" id="chips" role="group" aria-label="양식"></div>
+      <div class="mic-row">
+        <button class="mic" id="mic" aria-label="말하기 시작">
+          <svg id="mic-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0"></path><path d="M12 18v3"></path></svg>
+          <svg id="stop-icon" viewBox="0 0 24 24" aria-hidden="true" hidden><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"></rect></svg>
+        </button>
+        <div class="mic-info">
+          <span class="timer" id="timer">00:00</span>
+          <span class="state" id="state" aria-live="polite">눌러서 말하기</span>
+        </div>
+      </div>
+      <div class="partial" id="partial" aria-live="polite"></div>
+      <label class="label" for="transcript">받아쓴 말</label>
+      <textarea id="transcript" placeholder="말한 내용이 여기에 쌓여요. 직접 쓰거나 붙여 넣어도 돼요."></textarea>
+      <div class="row">
+        <span class="count grow" id="count">0자</span>
+        <button class="btn" id="clear">비우기</button>
+        <button class="btn primary" id="organize" disabled>정리하기</button>
+      </div>
+      <div class="using" id="using"></div>
+      <div class="msg" id="make-msg" aria-live="polite"></div>
+    </div>
+
+    <div class="panel" id="result" hidden>
+      <span class="example-tag" id="example-tag" hidden>예시</span>
+      <div class="note-head">
+        <span class="eyebrow" id="note-eyebrow"></span>
+        <span class="filename" id="note-file"></span>
+      </div>
+      <div class="seg" role="group" aria-label="보기" style="justify-self:start">
+        <button id="show-preview" aria-pressed="true">미리보기</button>
+        <button id="show-source" aria-pressed="false">마크다운</button>
+      </div>
+      <div class="msg" id="progress" aria-live="polite" hidden></div>
+      <div class="md" id="preview"></div>
+      <pre class="src" id="source" hidden></pre>
+      <audio id="player" controls hidden></audio>
+      <div class="row">
+        <button class="btn" id="copy">복사</button>
+        <button class="btn primary" id="save-file">파일로 저장</button>
+        <button class="btn" id="share" hidden>공유</button>
+        <button class="btn" id="reuse" hidden>이 말로 다시 정리</button>
+        <button class="btn danger" id="delete" hidden>삭제</button>
+        <button class="btn" id="stop-organize" hidden>멈추기</button>
+      </div>
+      <div class="msg" id="note-msg" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <!-- 기록 -->
+  <section class="view" id="view-list" hidden>
+    <div class="list" id="list"></div>
+    <div class="empty" id="list-empty">아직 정리한 메모가 없어요. 정리하기에서 말해 보세요.</div>
+    <div class="hint">기록은 이 휴대폰의 이 브라우저에만 있어요. 녹음 파일은 30일 뒤 지워지고, 정리한 글은 남아요.</div>
+  </section>
+
+  <!-- 설정 -->
+  <section class="view" id="view-set" hidden>
+    <div class="panel">
+      <h2>AI 연결</h2>
+      <p class="hint" style="margin:0">쓸 회사의 API 키를 넣고 [모델 불러오기]를 누르면 그 회사의 지금 모델 목록을 최신순으로 받아 와요. 키는 이 휴대폰의 이 브라우저에만 저장돼요.</p>
+      <div id="providers" style="display:grid;gap:8px"></div>
+    </div>
+
+    <div class="panel">
+      <h2>정리에 쓸 모델</h2>
+      <div class="pick">
+        <span class="label">기본</span>
+        <div class="pick-row">
+          <select id="def-prov" aria-label="기본 회사"></select>
+          <input type="text" class="mono" id="def-model" list="dl-def" placeholder="모델 이름" aria-label="기본 모델" autocomplete="off" spellcheck="false">
+          <datalist id="dl-def"></datalist>
+        </div>
+      </div>
+      <div id="tpl-picks" style="display:grid;gap:10px"></div>
+      <p class="hint" style="margin:0">모델 칸은 목록에서 고르거나 이름을 직접 써도 돼요. 양식마다 따로 정하지 않으면 기본 모델을 씁니다.</p>
+    </div>
+
+    <div class="panel">
+      <h2>받아쓰기</h2>
+      <fieldset id="stt">
+        <label class="radio"><input type="radio" name="stt" value="browser"><span>Chrome 받아쓰기 <small>무료. 말하는 동안 바로 글자가 나와요. 휴대폰 Chrome에서 가장 잘 돼요.</small></span></label>
+        <label class="radio"><input type="radio" name="stt" value="gemini"><span>녹음해서 Gemini로 받아쓰기 <small>Gemini 키 필요. 끝내기를 누르면 녹음을 보내 받아써요. 녹음 파일은 30일 보관.</small></span></label>
+        <label class="radio"><input type="radio" name="stt" value="openai"><span>녹음해서 OpenAI로 받아쓰기 <small>OpenAI 키 필요. 녹음 파일은 30일 보관.</small></span></label>
+      </fieldset>
+      <div class="pick" id="stt-model-wrap" hidden>
+        <span class="label">받아쓰기 모델</span>
+        <input type="text" class="mono" id="stt-model" list="dl-stt" autocomplete="off" spellcheck="false" aria-label="받아쓰기 모델">
+        <datalist id="dl-stt"></datalist>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>저장</h2>
+      <p class="hint" style="margin:0">[파일로 저장]은 .md 파일을 휴대폰의 다운로드 폴더에 내려받아요.</p>
+      <div id="folder-wrap" hidden style="display:grid;gap:8px">
+        <div class="row"><span class="grow" id="folder-state">연결한 폴더 없음</span><button class="btn small" id="pick-folder">폴더 연결</button></div>
+        <p class="hint" style="margin:0">폴더를 연결하면 정리가 끝날 때마다 그 폴더에 .md가 바로 저장돼요. 옵시디언 볼트 안의 폴더를 고르면 볼트로 바로 들어가요.</p>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>키 지우기</h2>
+      <div class="row"><span class="grow hint">이 휴대폰에 저장한 API 키를 모두 지워요.</span><button class="btn small danger" id="wipe">모든 키 지우기</button></div>
+    </div>
+  </section>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script>
+(() => {
+  "use strict";
+  const $ = (s) => document.querySelector(s);
+
+  // ======================= AI 회사 목록
+  // kind: anthropic | gemini | openai(OpenAI 호환 형식)
+  // suggest: 키를 넣기 전에 보여 줄 모델(2026-12 기준). 키를 넣으면 회사에서 받은 목록이 우선한다
+  const PROVIDERS = {
+    deepseek:   { label: "DeepSeek", kind: "openai", base: "https://api.deepseek.com", suggest: ["deepseek-chat", "deepseek-reasoner"] },
+    anthropic:  { label: "Claude (Anthropic)", kind: "anthropic", base: "https://api.anthropic.com/v1", suggest: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"] },
+    openai:     { label: "OpenAI", kind: "openai", base: "https://api.openai.com/v1", suggest: [] },
+    gemini:     { label: "Google Gemini", kind: "gemini", base: "https://generativelanguage.googleapis.com/v1beta", suggest: ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"] },
+    openrouter: { label: "OpenRouter (여러 회사 모델을 키 하나로)", kind: "openai", base: "https://openrouter.ai/api/v1", suggest: [] },
+    xai:        { label: "xAI Grok", kind: "openai", base: "https://api.x.ai/v1", suggest: [] },
+    groq:       { label: "Groq", kind: "openai", base: "https://api.groq.com/openai/v1", suggest: [] },
+    mistral:    { label: "Mistral", kind: "openai", base: "https://api.mistral.ai/v1", suggest: [] },
+    custom:     { label: "직접 입력 (OpenAI 호환 주소)", kind: "openai", base: "", custom: true, suggest: [] },
+  };
+  const PIDS = Object.keys(PROVIDERS);
+  const ANTHROPIC_VERSION = "2026-10-21";
+  // 거절(refusal) 시 서버가 다른 모델로 이어서 답하게 하는 옵션을 쓰는 Claude 모델
+  const FALLBACK_MODELS = /^claude-(fable-5|mythos-5|opus-5|sonnet-5-5)/;
+
+  // ======================= 설정 (이 브라우저에만)
+  const LS = "voice-note.settings.v1";
+  const blank = () => ({
+    keys: {}, bases: {}, models: {},
+    organize: { provider: "", model: "" },
+    perTemplate: {},
+    stt: { mode: "browser", model: "" },
+  });
+  function loadSettings() {
+    try {
+      const s = JSON.parse(localStorage.getItem(LS) || "null");
+      return s ? { ...blank(), ...s } : blank();
+    } catch { return blank(); }
+  }
+  let S = loadSettings();
+  function saveSettings() { try { localStorage.setItem(LS, JSON.stringify(S)); } catch { toast("설정을 저장하지 못했어요 (브라우저 저장 공간이 막힘)"); } }
+  const keyOf = (pid) => (S.keys[pid] || "").trim();
+  const baseOf = (pid) => (PROVIDERS[pid].custom ? (S.bases[pid] || "").trim().replace(/\/+$/, "") : PROVIDERS[pid].base);
+  const ready = (pid) => Boolean(keyOf(pid) && baseOf(pid));
+  const modelList = (pid) => { const got = (S.models[pid] && S.models[pid].ids) || []; return got.length ? got : PROVIDERS[pid].suggest; };
+  // 처음 고를 모델: 추천 모델이 목록에 있으면 그것, 없으면 목록 맨 위
+  const defaultModel = (pid) => { const ids = modelList(pid); return PROVIDERS[pid].suggest.find((m) => ids.includes(m)) || ids[0] || ""; };
+
+  // ======================= 공통 도구
+  const pad = (n) => String(n).padStart(2, "0");
+  const stamp = (d) => ({ y: d.getFullYear(), m: pad(d.getMonth() + 1), d: pad(d.getDate()), hh: pad(d.getHours()), mm: pad(d.getMinutes()) });
+  function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  let toastTimer;
+  function toast(text) { const t = $("#toast"); t.textContent = text; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 2600); }
+  function say(node, text, kind) { node.textContent = text || ""; node.classList.toggle("err", kind === "err"); node.classList.toggle("ok", kind === "ok"); }
+  class ApiError extends Error { constructor(code, message) { super(message); this.code = code; } }
+
+  // ======================= API 호출
+  async function call(url, init, label) {
+    let res;
+    try { res = await fetch(url, init); }
+    catch (e) {
+      if (e && e.name === "AbortError") throw new ApiError("cancelled", "멈췄어요");
+      throw new ApiError("network", `${label}에 연결하지 못했어요. 인터넷을 확인해 주세요. 계속 안 되면 이 회사가 브라우저에서 바로 부르는 것을 막아 둔 경우예요(OpenRouter로 같은 모델을 쓸 수 있어요).`);
+    }
+    if (res.ok) return res;
+    let detail = "";
+    try { const j = await res.clone().json(); detail = (j.error && (j.error.message || j.error)) || j.message || ""; } catch { try { detail = await res.text(); } catch { /* 없음 */ } }
+    detail = String(detail).slice(0, 220);
+    if (res.status === 401 || res.status === 403) throw new ApiError("auth", `${label} 키가 맞지 않거나 권한이 없어요. ${detail}`);
+    if (res.status === 429) throw new ApiError("rate", `${label} 사용 한도에 걸렸어요. 잠시 뒤 다시 하거나 잔액을 확인해 주세요. ${detail}`);
+    if (res.status === 404) throw new ApiError("notfound", `${label}에서 이 모델을 찾지 못했어요. 모델 이름을 확인해 주세요. ${detail}`);
+    throw new ApiError("http" + res.status, `${label} 오류 ${res.status}. ${detail}`);
+  }
+  const anthropicHeaders = (pid, extra = {}) => ({
+    "x-api-key": keyOf(pid), "anthropic-version": ANTHROPIC_VERSION,
+    "anthropic-dangerous-direct-browser-access": "true", "content-type": "application/json", ...extra,
+  });
+  const bearer = (pid) => ({ authorization: `Bearer ${keyOf(pid)}`, "content-type": "application/json" });
+
+  const NOT_CHAT = /(embed|tts|whisper|transcri|dall-e|image|moderation|realtime|audio|search|babbage|davinci|sora|computer-use|guard|rerank|ocr)/i;
+  async function fetchModels(pid) {
+    const p = PROVIDERS[pid], base = baseOf(pid), label = p.label;
+    let items = [];
+    if (p.kind === "anthropic") {
+      const j = await (await call(`${base}/models?limit=1000`, { headers: anthropicHeaders(pid) }, label)).json();
+      items = (j.data || []).map((m) => ({ id: m.id, created: Date.parse(m.created_at) || 0 }));
+    } else if (p.kind === "gemini") {
+      const j = await (await call(`${base}/models?pageSize=1000`, { headers: { "x-goog-api-key": keyOf(pid) } }, label)).json();
+      items = (j.models || [])
+        .filter((m) => (m.supportedGenerationMethods || []).includes("generateContent"))
+        .map((m) => ({ id: String(m.name || "").replace(/^models\//, ""), created: 0 }))
+        .filter((m) => m.id && !/(tts|image|embedding|live|native-audio)/i.test(m.id));
+    } else {
+      const j = await (await call(`${base}/models`, { headers: bearer(pid) }, label)).json();
+      items = (j.data || j.models || []).map((m) => ({ id: m.id || m.name, created: (m.created || 0) * (m.created > 1e12 ? 1 : 1000) }));
+    }
+    const all = items.filter((m) => m.id);
+    // 최신순: 만든 날을 주는 회사는 그 순서로. Gemini는 날짜가 없어 버전 숫자가 큰 것이 위로. 나머지는 회사가 준 순서 그대로
+    if (all.some((m) => m.created)) all.sort((a, b) => b.created - a.created);
+    else if (p.kind === "gemini") all.sort((a, b) => b.id.localeCompare(a.id, "en", { numeric: true }));
+    const chat = all.filter((m) => !NOT_CHAT.test(m.id)).map((m) => m.id);
+    const stt = all.filter((m) => /(transcri|whisper)/i.test(m.id)).map((m) => m.id);
+    S.models[pid] = { ids: chat, stt, at: Date.now() };
+    saveSettings();
+    return chat;
+  }
+
+  async function complete(pid, model, prompt, signal) {
+    const p = PROVIDERS[pid], base = baseOf(pid), label = p.label;
+    if (p.kind === "anthropic") {
+      const fallback = FALLBACK_MODELS.test(model);
+      const body = { model, max_tokens: 16000, messages: [{ role: "user", content: prompt }] };
+      if (fallback) body.fallbacks = "default";
+      const headers = anthropicHeaders(pid, fallback ? { "anthropic-beta": "server-side-fallback-2026-07-01" } : {});
+      const j = await (await call(`${base}/messages`, { method: "POST", headers, body: JSON.stringify(body), signal }, label)).json();
+      if (j.stop_reason === "refusal") throw new ApiError("refused", "Claude가 이 내용의 정리를 거절했어요. 내용이나 모델을 바꿔 보세요.");
+      return (j.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
+    }
+    if (p.kind === "gemini") {
+      const body = { contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json" } };
+      const j = await (await call(`${base}/models/${encodeURIComponent(model)}:generateContent`, {
+        method: "POST", headers: { "x-goog-api-key": keyOf(pid), "content-type": "application/json" }, body: JSON.stringify(body), signal,
+      }, label)).json();
+      const cand = (j.candidates || [])[0];
+      if (!cand) throw new ApiError("refused", "Gemini가 답을 주지 않았어요. 내용이나 모델을 바꿔 보세요.");
+      return ((cand.content || {}).parts || []).map((x) => x.text || "").join("");
+    }
+    // OpenAI 호환: DeepSeek, OpenAI, OpenRouter, xAI, Groq, Mistral, 직접 입력
+    const send = (json) => call(`${base}/chat/completions`, {
+      method: "POST", headers: bearer(pid), signal,
+      body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }], ...(json ? { response_format: { type: "json_object" } } : {}) }),
+    }, label);
+    let res;
+    try { res = await send(true); }
+    catch (e) {
+      // JSON 모드를 모르는 모델이면 빼고 한 번 더
+      if (e.code === "http400" && /response_format|json/i.test(e.message)) res = await send(false);
+      else throw e;
+    }
+    const j = await res.json();
+    const msg = (((j.choices || [])[0] || {}).message) || {};
+    const content = Array.isArray(msg.content) ? msg.content.map((c) => c.text || "").join("") : msg.content;
+    if (!content) throw new ApiError("empty", `${label}의 답이 비어 있어요. 다른 모델로 해 보세요.`);
+    return content;
+  }
+
+  function parseJsonLoose(text) {
+    const t = String(text || "").trim();
+    try { return JSON.parse(t); } catch { /* 다음 방법 */ }
+    const fence = /```(?:json)?\s*([\s\S]*?)```/i.exec(t);
+    if (fence) { try { return JSON.parse(fence[1]); } catch { /* 다음 방법 */ } }
+    const a = t.indexOf("{"), b = t.lastIndexOf("}");
+    if (a >= 0 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch { /* 실패 */ } }
+    throw new ApiError("json", "정리 결과의 형식이 어긋났어요. 다시 누르거나 다른 모델로 해 보세요.");
+  }
+
+  // ======================= 녹음 받아쓰기 (Gemini, OpenAI)
+  function blobToBase64(blob) {
+    return new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] || ""); r.onerror = () => bad(r.error); r.readAsDataURL(blob); });
+  }
+  async function transcribe(blob, signal) {
+    const mode = S.stt.mode;
+    const mime = (blob.type || "audio/webm").split(";")[0];
+    if (mode === "gemini") {
+      if (!ready("gemini")) throw new ApiError("nokey", "설정에서 Gemini 키를 넣어 주세요.");
+      if (blob.size > 19 * 1024 * 1024) throw new ApiError("big", "녹음이 20MB를 넘어요. 나눠서 녹음해 주세요.");
+      const model = S.stt.model || "gemini-3.5-flash-lite";
+      const body = { contents: [{ role: "user", parts: [
+        { inlineData: { mimeType: mime, data: await blobToBase64(blob) } },
+        { text: "이 녹음을 들리는 그대로 받아 적어 주세요. 문장마다 줄을 바꾸고, 받아 적은 말 외에는 아무것도 쓰지 마세요." },
+      ] }] };
+      const j = await (await call(`${PROVIDERS.gemini.base}/models/${encodeURIComponent(model)}:generateContent`, {
+        method: "POST", headers: { "x-goog-api-key": keyOf("gemini"), "content-type": "application/json" }, body: JSON.stringify(body), signal,
+      }, "Google Gemini")).json();
+      return (((j.candidates || [])[0] || {}).content || { parts: [] }).parts.map((x) => x.text || "").join("").trim();
+    }
+    if (mode === "openai") {
+      if (!ready("openai")) throw new ApiError("nokey", "설정에서 OpenAI 키를 넣어 주세요.");
+      if (blob.size > 24 * 1024 * 1024) throw new ApiError("big", "녹음이 25MB를 넘어요. 나눠서 녹음해 주세요.");
+      const fd = new FormData();
+      fd.append("file", blob, `recording.${mime.includes("mp4") ? "m4a" : mime.includes("ogg") ? "ogg" : "webm"}`);
+      fd.append("model", S.stt.model || "whisper-1");
+      fd.append("language", "ko");
+      const j = await (await call(`${PROVIDERS.openai.base}/audio/transcriptions`, {
+        method: "POST", headers: { authorization: `Bearer ${keyOf("openai")}` }, body: fd, signal,
+      }, "OpenAI")).json();
+      return String(j.text || "").trim();
+    }
+    throw new ApiError("mode", "받아쓰기 방식을 확인해 주세요.");
+  }
+
+  // ======================= 양식과 .md 만들기
+  const TEMPLATES = [
+    {
+      name: "생각 정리", tags: ["음성메모"],
+      instructions: "떠오른 생각을 말로 남긴 것이다.\n말한 내용을 빠짐없이 살리되 \"어, 그러니까\" 같은 군더더기와 같은 말 반복은 버린다.\n메모 말투(~함, ~하자)로 쓴다. 말하지 않은 내용은 더하지 않는다.\n할 일은 말에서 분명히 해야 할 일로 나온 것만 뽑는다.",
+      shape: { title: "20자 안팎 제목", tags: ["주제 태그 1~3개, # 없이"], body: "다듬은 본문. 문단은 빈 줄로 구분", todos: ["해야 할 일. 없으면 빈 배열"] },
+      skeleton: "# {title}\n\n{body}\n\n## 할 일\n{todos}\n\n> [!quote]- 받아쓴 말\n> {transcript}",
+    },
+    {
+      name: "회의록", tags: ["회의"],
+      instructions: "여러 사람이 나눈 대화를 받아쓴 것이다. 회의록으로 정리한다.\n제목은 \"회의 - 주제\" 형식으로 쓴다. 받아쓰기에는 누가 말했는지 표시가 없으니 화자를 짐작해 붙이지 않는다.\n결정된 것과 할 일은 실제로 합의된 것만 적는다. 담당자와 기한은 말한 경우에만 붙인다.",
+      shape: { title: "회의 - 주제", tags: ["주제 태그 1~3개, # 없이"], oneLine: "한 줄 요약", decisions: ["합의된 결정. 없으면 빈 배열"], todos: ["할 일. 없으면 빈 배열"], discussion: "논의 흐름을 주제별로 정리한 글" },
+      skeleton: "# {title}\n\n## 한 줄 요약\n{oneLine}\n\n## 결정된 것\n{decisions}\n\n## 할 일\n{todos}\n\n## 논의 내용\n{discussion}\n\n> [!quote]- 받아쓴 말\n> {transcript}",
+    },
+    {
+      name: "공부 노트", tags: ["공부"],
+      instructions: "강의나 논문 내용을 말로 정리한 것이다. 핵심 3줄, 개념 정리, 더 찾아볼 것을 뽑는다.\n말한 출처(책, 논문 이름)는 개념 정리에 그대로 적는다. 말하지 않은 출처, PMID, 수치는 절대 만들지 않는다.",
+      shape: { title: "주제", tags: ["주제 태그 1~3개, # 없이"], keyPoints: ["핵심 3줄. 각 한 문장"], concepts: "개념별로 정리한 글", questions: ["더 찾아볼 것. 없으면 빈 배열"] },
+      skeleton: "# {title}\n\n## 핵심 3줄\n{keyPoints}\n\n## 개념 정리\n{concepts}\n\n## 더 찾아볼 것\n{questions}\n\n> [!quote]- 받아쓴 말\n> {transcript}",
+    },
+  ];
+  const byName = (n) => TEMPLATES.find((t) => t.name === n) || TEMPLATES[0];
+  const sentences = (t) => String(t || "").replace(/\s+/g, " ").trim().split(/(?<=[.?!])\s+/).filter(Boolean);
+  function renderField(name, v) {
+    if (name === "transcript") return sentences(v).join("\n");
+    if (name === "todos") return (v || []).filter(Boolean).map((x) => `- [ ] ${x}`).join("\n");
+    if (Array.isArray(v)) return v.filter(Boolean).map((x) => `- ${x}`).join("\n");
+    return v == null ? "" : String(v).trim();
+  }
+  function renderSkeleton(skeleton, data) {
+    const PH = /\{(\w+)\}/g;
+    const blocks = [[]];
+    for (const line of skeleton.split("\n")) {
+      if (/^#{1,6}\s/.test(line) || /^>\s*\[!/.test(line)) blocks.push([line]);
+      else blocks[blocks.length - 1].push(line);
+    }
+    const out = [];
+    for (const block of blocks.filter((b) => b.length)) {
+      const names = [...block.join("\n").matchAll(PH)].map((m) => m[1]);
+      const values = Object.fromEntries(names.map((n) => [n, renderField(n, data[n])]));
+      if (names.length && names.every((n) => !values[n])) continue;
+      for (const line of block) {
+        const only = /^([>\s]*)\{(\w+)\}\s*$/.exec(line);
+        if (only) {
+          const v = values[only[2]];
+          if (!v) continue;
+          out.push(...v.split("\n").map((l) => (only[1] + l).replace(/\s+$/, "")));
+          continue;
+        }
+        out.push(line.replace(PH, (_, n) => (values[n] || "").replace(/\s*\n\s*/g, " ")));
+      }
+    }
+    return out.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
+  }
+  function yamlScalar(v) {
+    const s = String(v);
+    const needs = /^[\s\-?:,\[\]{}#&*!|>'"%@`]/.test(s) || /:\s|:$|\s#|[,\[\]{}]/.test(s) || /\s$/.test(s) || /^(true|false|yes|no|null|~)$/i.test(s);
+    return needs ? JSON.stringify(s) : s;
+  }
+  function toFrontmatter(obj) {
+    const lines = ["---"];
+    for (const [k, v] of Object.entries(obj)) {
+      if (v == null || v === "" || (Array.isArray(v) && !v.length)) continue;
+      lines.push(Array.isArray(v) ? `${k}: [${v.map(yamlScalar).join(", ")}]` : `${k}: ${yamlScalar(v)}`);
+    }
+    lines.push("---");
+    return lines.join("\n");
+  }
+  const safeTitle = (t) => String(t || "").replace(/[\\/:*?"<>|#^\[\]]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80).trim() || "제목 없음";
+  const str = (v) => (typeof v === "string" ? v : v == null ? "" : String(v));
+  const arr = (v) => (Array.isArray(v) ? v.map((x) => str(x).trim()).filter(Boolean) : typeof v === "string" && v.trim() ? [v.trim()] : []);
+  function coerce(tpl, raw) {
+    const src = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+    const data = {};
+    for (const [k, ex] of Object.entries(tpl.shape)) data[k] = Array.isArray(ex) ? arr(src[k]) : str(src[k]).trim();
+    return data;
+  }
+  function buildNote(tpl, data, transcript, at, modelLabel) {
+    const title = data.title || (sentences(transcript)[0] || "").slice(0, 24) || "제목 없음";
+    const tags = [...new Set([...tpl.tags, ...(data.tags || []).map((t) => t.replace(/^#/, "").replace(/\s+/g, ""))])].filter(Boolean);
+    const p = stamp(at);
+    const fm = toFrontmatter({ title, created: `${p.y}-${p.m}-${p.d} ${p.hh}:${p.mm}`, tags, 양식: tpl.name, 모델: modelLabel });
+    const body = renderSkeleton(tpl.skeleton, { ...data, title, transcript });
+    return { title, md: `${fm}\n${body}`, filename: `${p.y}-${p.m}-${p.d} ${p.hh}${p.mm} ${safeTitle(title)}.md` };
+  }
+  function buildPrompt(tpl, text) {
+    return [
+      "너는 사용자가 말로 남긴 내용을 정리하는 비서다. 아래 [받아쓴 말]을 [양식 지시]에 따라 정리해서 JSON 객체 하나로만 답한다. 다른 말이나 코드 블록 표시는 쓰지 않는다.",
+      "",
+      "규칙",
+      "- 말에 없는 사실, 숫자, 이름, 출처(PMID, DOI 등)는 만들지 않는다. 모르면 빈 문자열이나 빈 배열로 둔다.",
+      "- 받아쓰기가 잘못 알아들은 낱말은 문맥에 맞게 바로잡는다.",
+      "- 한국어로 쓴다. 값 안에 마크다운 제목(#)은 쓰지 않는다.",
+      "",
+      `[양식 지시: ${tpl.name}]`,
+      tpl.instructions,
+      "",
+      "[JSON 형식] 키는 이대로 두고, 값의 설명 대신 실제 내용을 채운다:",
+      JSON.stringify(tpl.shape, null, 2),
+      "",
+      "[받아쓴 말]",
+      '"""', text, '"""',
+    ].join("\n");
+  }
+
+  // ======================= 기록 (IndexedDB)
+  const DB_NAME = "voice-note", AUDIO_DAYS = 30;
+  let idbP = null;
+  function idb() {
+    if (!idbP) idbP = new Promise((ok, bad) => {
+      const r = indexedDB.open(DB_NAME, 1);
+      r.onupgradeneeded = () => {
+        const d = r.result;
+        if (!d.objectStoreNames.contains("notes")) d.createObjectStore("notes", { keyPath: "id" });
+        if (!d.objectStoreNames.contains("audio")) d.createObjectStore("audio", { keyPath: "id" });
+        if (!d.objectStoreNames.contains("kv")) d.createObjectStore("kv");
+      };
+      r.onsuccess = () => ok(r.result);
+      r.onerror = () => bad(r.error);
+    });
+    return idbP;
+  }
+  async function tx(store, mode, fn) {
+    const d = await idb();
+    return new Promise((ok, bad) => {
+      const t = d.transaction(store, mode);
+      const s = t.objectStore(store);
+      let out;
+      Promise.resolve(fn(s)).then((v) => { out = v; });
+      t.oncomplete = () => ok(out);
+      t.onerror = () => bad(t.error);
+      t.onabort = () => bad(t.error);
+    });
+  }
+  const reqP = (r) => new Promise((ok, bad) => { r.onsuccess = () => ok(r.result); r.onerror = () => bad(r.error); });
+  const putNote = (n) => tx("notes", "readwrite", (s) => { s.put(n); });
+  const delNote = (id) => tx("notes", "readwrite", (s) => { s.delete(id); });
+  const allNotes = () => tx("notes", "readonly", (s) => reqP(s.getAll()));
+  const putAudio = (a) => tx("audio", "readwrite", (s) => { s.put(a); });
+  const getAudio = (id) => tx("audio", "readonly", (s) => reqP(s.get(id)));
+  const kvGet = (k) => tx("kv", "readonly", (s) => reqP(s.get(k)));
+  const kvSet = (k, v) => tx("kv", "readwrite", (s) => { s.put(v, k); });
+  async function pruneAudio() {
+    const limit = Date.now() - AUDIO_DAYS * 864e5;
+    await tx("audio", "readwrite", (s) => {
+      const r = s.openCursor();
+      r.onsuccess = () => { const c = r.result; if (!c) return; if ((c.value.createdAt || 0) < limit) c.delete(); c.continue(); };
+    });
+  }
+
+  // ======================= 저장: 폴더 / 내려받기 / 공유
+  let folder = null;
+  const canFolder = typeof window.showDirectoryPicker === "function";
+  async function folderReady(ask) {
+    if (!folder) return false;
+    try {
+      const opts = { mode: "readwrite" };
+      if ((await folder.queryPermission(opts)) === "granted") return true;
+      return ask ? (await folder.requestPermission(opts)) === "granted" : false;
+    } catch { return false; }
+  }
+  async function writeToFolder(note, ask) {
+    if (!(await folderReady(ask))) return false;
+    const fh = await folder.getFileHandle(note.filename, { create: true });
+    const w = await fh.createWritable();
+    await w.write(new Blob([note.md], { type: "text/markdown" }));
+    await w.close();
+    return true;
+  }
+  function download(note) {
+    const url = URL.createObjectURL(new Blob([note.md], { type: "text/markdown;charset=utf-8" }));
+    const a = el("a");
+    a.href = url; a.download = note.filename;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
+
+  // ======================= 화면
+  const ui = {
+    needKey: $("#need-key"), chips: $("#chips"), mic: $("#mic"), micIcon: $("#mic-icon"), stopIcon: $("#stop-icon"),
+    timer: $("#timer"), state: $("#state"), partial: $("#partial"), text: $("#transcript"), count: $("#count"),
+    clear: $("#clear"), organize: $("#organize"), using: $("#using"), makeMsg: $("#make-msg"),
+    result: $("#result"), exampleTag: $("#example-tag"), eyebrow: $("#note-eyebrow"), file: $("#note-file"),
+    showPreview: $("#show-preview"), showSource: $("#show-source"), progress: $("#progress"), preview: $("#preview"),
+    source: $("#source"), player: $("#player"), copy: $("#copy"), saveFile: $("#save-file"), share: $("#share"),
+    reuse: $("#reuse"), del: $("#delete"), stopOrganize: $("#stop-organize"), noteMsg: $("#note-msg"),
+    list: $("#list"), listEmpty: $("#list-empty"),
+  };
+
+  // ---- 탭
+  const TABS = ["make", "list", "set"];
+  function selectTab(which) {
+    for (const t of TABS) {
+      $(`#tab-${t}`).setAttribute("aria-selected", String(t === which));
+      $(`#view-${t}`).hidden = t !== which;
+    }
+    try { localStorage.setItem("voice-note.tab", which); } catch { /* 없어도 됨 */ }
+    if (which === "list") renderList();
+    if (which === "make") renderUsing();
+  }
+  for (const t of TABS) $(`#tab-${t}`).addEventListener("click", () => selectTab(t));
+  $("#go-set").addEventListener("click", () => selectTab("set"));
+
+  // ---- 양식 칩
+  let current = (() => { try { return localStorage.getItem("voice-note.template"); } catch { return null; } })() || TEMPLATES[0].name;
+  if (!TEMPLATES.some((t) => t.name === current)) current = TEMPLATES[0].name;
+  for (const t of TEMPLATES) {
+    const b = el("button", "chip", t.name);
+    b.type = "button";
+    b.setAttribute("aria-pressed", String(t.name === current));
+    b.addEventListener("click", () => {
+      current = t.name;
+      try { localStorage.setItem("voice-note.template", current); } catch { /* 없어도 됨 */ }
+      for (const c of ui.chips.children) c.setAttribute("aria-pressed", String(c.textContent === current));
+      renderUsing();
+    });
+    ui.chips.append(b);
+  }
+
+  // ---- 지금 쓸 모델
+  function pickFor(tplName) {
+    const o = S.perTemplate[tplName];
+    if (o && o.provider && o.model && ready(o.provider)) return o;
+    const d = S.organize;
+    if (d.provider && d.model && ready(d.provider)) return d;
+    const first = PIDS.find(ready);
+    if (first) return { provider: first, model: defaultModel(first) };
+    return null;
+  }
+  function renderUsing() {
+    const pick = pickFor(current);
+    ui.needKey.hidden = Boolean(PIDS.some(ready));
+    ui.using.replaceChildren();
+    if (!pick || !pick.model) { ui.using.textContent = "정리 모델이 정해지지 않았어요. 설정에서 골라 주세요."; return; }
+    ui.using.append("정리 모델: ", el("b", null, `${PROVIDERS[pick.provider].label.split(" (")[0]} · ${pick.model}`), " ");
+    const change = el("button", "link", "바꾸기");
+    change.type = "button";
+    change.addEventListener("click", () => selectTab("set"));
+    ui.using.append(change);
+  }
+
+  // ---- 받아쓴 말 칸
+  const DRAFT = "voice-note.draft";
+  try { ui.text.value = localStorage.getItem(DRAFT) || ""; } catch { /* 없어도 됨 */ }
+  let organizing = false, draftTimer;
+  function onTextChange() {
+    const n = ui.text.value.trim().length;
+    ui.count.textContent = `${n.toLocaleString("ko-KR")}자`;
+    ui.organize.disabled = !n || organizing;
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(() => { try { localStorage.setItem(DRAFT, ui.text.value); } catch { /* 없어도 됨 */ } }, 400);
+  }
+  ui.text.addEventListener("input", onTextChange);
+  let clearArmed = false, clearTimer;
+  ui.clear.addEventListener("click", () => {
+    if (!ui.text.value.trim()) return;
+    if (!clearArmed) {
+      clearArmed = true; ui.clear.textContent = "한 번 더 누르면 비움";
+      clearTimer = setTimeout(() => { clearArmed = false; ui.clear.textContent = "비우기"; }, 3000);
+      return;
+    }
+    clearTimeout(clearTimer); clearArmed = false; ui.clear.textContent = "비우기";
+    ui.text.value = ""; pendingAudio = []; spokenMs = 0; renderTimer(); onTextChange();
+  });
+  function appendText(piece) {
+    let t = String(piece || "").trim();
+    if (!t) return;
+    const cur = ui.text.value;
+    if (cur && !/\s$/.test(cur)) t = " " + t;
+    ui.text.value = cur + t;
+    ui.text.scrollTop = ui.text.scrollHeight;
+    onTextChange();
+  }
+
+  // ======================= 말하기 (Chrome 받아쓰기 또는 녹음)
+  let listening = false, listeningSince = 0, spokenMs = 0, tick = null, wakeLock = null;
+  let recog = null, recorder = null, chunks = [], pendingAudio = [], sttCtl = null;
+  const fmt = (ms) => { const s = Math.floor(ms / 1000); return `${pad(Math.floor(s / 60))}:${pad(s % 60)}`; };
+  function renderTimer() { ui.timer.textContent = fmt(spokenMs + (listeningSince ? Date.now() - listeningSince : 0)); }
+  async function keepAwake(on) {
+    try {
+      if (on && !wakeLock && navigator.wakeLock) { wakeLock = await navigator.wakeLock.request("screen"); wakeLock.addEventListener("release", () => { wakeLock = null; }); }
+      else if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+    } catch { /* 되면 좋은 것 */ }
+  }
+  function setMic(state, text) {
+    const on = state === "on" || state === "busy";
+    ui.mic.classList.toggle("on", state === "on");
+    ui.micIcon.hidden = on; ui.stopIcon.hidden = !on;
+    ui.mic.disabled = state === "busy";
+    ui.mic.setAttribute("aria-label", on ? "멈추기" : "말하기 시작");
+    ui.state.textContent = text;
+    if (state === "on") {
+      if (!listeningSince) listeningSince = Date.now();
+      clearInterval(tick); tick = setInterval(renderTimer, 500); keepAwake(true);
+    } else if (listeningSince) {
+      spokenMs += Date.now() - listeningSince; listeningSince = 0; clearInterval(tick); renderTimer();
+    }
+    if (state === "idle") { ui.partial.textContent = ""; keepAwake(false); }
+  }
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+  function startBrowser() {
+    if (!SR) { say(ui.makeMsg, "이 브라우저는 받아쓰기를 지원하지 않아요. 휴대폰 Chrome에서 열거나, 설정에서 녹음 방식으로 바꾸세요. 키보드의 마이크 버튼으로 말해도 돼요.", "err"); return; }
+    recog = new SR();
+    recog.lang = "ko-KR"; recog.continuous = true; recog.interimResults = true;
+    recog.onresult = (e) => {
+      let interim = "";
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const r = e.results[i];
+        if (r.isFinal) appendText(r[0].transcript); else interim += r[0].transcript;
+      }
+      ui.partial.textContent = interim;
+    };
+    recog.onerror = (e) => {
+      if (e.error === "not-allowed" || e.error === "service-not-allowed") { listening = false; say(ui.makeMsg, "마이크 권한이 꺼져 있어요. 주소창 왼쪽 자물쇠 → 권한에서 마이크를 허용해 주세요.", "err"); }
+      else if (e.error === "network") { listening = false; say(ui.makeMsg, "받아쓰기는 인터넷이 필요해요. 연결을 확인해 주세요.", "err"); }
+    };
+    // 휴대폰 Chrome은 잠깐 조용하면 저절로 멈춘다 → 멈추기 전까지 다시 켠다
+    recog.onend = () => { if (listening) { try { recog.start(); } catch { listening = false; setMic("idle", "눌러서 말하기"); } } else setMic("idle", "눌러서 말하기"); };
+    listening = true;
+    try { recog.start(); setMic("on", "듣는 중 · 누르면 멈춤"); }
+    catch { listening = false; say(ui.makeMsg, "받아쓰기를 시작하지 못했어요. 다시 눌러 주세요.", "err"); }
+  }
+  async function startRecorder() {
+    const who = S.stt.mode === "gemini" ? "gemini" : "openai";
+    if (!ready(who)) { say(ui.makeMsg, `설정에서 ${PROVIDERS[who].label} 키를 먼저 넣어 주세요.`, "err"); return; }
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+    catch { say(ui.makeMsg, "마이크를 쓸 수 없어요. 주소창 왼쪽 자물쇠 → 권한에서 마이크를 허용해 주세요.", "err"); return; }
+    const type = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"].find((t) => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || "";
+    chunks = [];
+    recorder = new MediaRecorder(stream, type ? { mimeType: type, audioBitsPerSecond: 32000 } : { audioBitsPerSecond: 32000 });
+    recorder.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+    recorder.onstop = async () => {
+      stream.getTracks().forEach((t) => t.stop());
+      const blob = new Blob(chunks, { type: recorder.mimeType || type || "audio/webm" });
+      recorder = null;
+      if (!blob.size) { setMic("idle", "눌러서 말하기"); return; }
+      const audioId = `a-${Date.now()}`;
+      try { await putAudio({ id: audioId, blob, createdAt: Date.now() }); pendingAudio.push(audioId); } catch { /* 녹음 보관 실패는 받아쓰기를 막지 않는다 */ }
+      setMic("busy", "받아쓰는 중…");
+      sttCtl = new AbortController();
+      try { appendText(await transcribe(blob, sttCtl.signal)); say(ui.makeMsg, ""); }
+      catch (e) { say(ui.makeMsg, (e && e.message) || "받아쓰지 못했어요.", "err"); }
+      finally { sttCtl = null; setMic("idle", "눌러서 말하기"); }
+    };
+    recorder.start(10000);
+    setMic("on", "녹음 중 · 누르면 끝내고 받아쓰기");
+  }
+  ui.mic.addEventListener("click", () => {
+    say(ui.makeMsg, "");
+    if (S.stt.mode === "browser") {
+      if (listening) { listening = false; try { recog && recog.stop(); } catch { /* 이미 멈춤 */ } setMic("idle", "눌러서 말하기"); return; }
+      startBrowser();
+    } else {
+      if (recorder && recorder.state !== "inactive") { recorder.stop(); return; }
+      startRecorder();
+    }
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && listening && S.stt.mode === "browser") say(ui.makeMsg, "화면을 벗어나면 받아쓰기가 멈출 수 있어요.");
+  });
+
+  // ======================= 결과
+  let shown = null, sourceMode = false;
+  function renderPreview(md, into) {
+    into.replaceChildren();
+    let body = md;
+    const fm = /^---\n([\s\S]*?)\n---\n?/.exec(md);
+    if (fm) {
+      body = md.slice(fm[0].length);
+      const tags = /^tags:\s*\[(.*)\]$/m.exec(fm[1]);
+      if (tags) into.append(el("div", "meta", tags[1].split(",").map((t) => "#" + t.trim().replace(/^"|"$/g, "")).join("  ")));
+    }
+    let list = null, para = null, details = null;
+    const close = () => { list = null; para = null; };
+    for (const line of body.split("\n")) {
+      const callout = /^>\s*\[!\w+\]-?\s*(.*)$/.exec(line);
+      if (callout) { close(); details = el("details"); details.append(el("summary", null, callout[1] || "더 보기")); into.append(details); continue; }
+      if (details && /^>/.test(line)) { const t = line.replace(/^>\s?/, ""); if (t) details.append(el("p", null, t)); continue; }
+      details = null;
+      if (!line.trim()) { close(); continue; }
+      let m;
+      if ((m = /^#\s+(.*)$/.exec(line))) { close(); into.append(el("h3", null, m[1])); continue; }
+      if ((m = /^#{2,6}\s+(.*)$/.exec(line))) { close(); into.append(el("h4", null, m[1])); continue; }
+      if ((m = /^- \[[ xX]\]\s+(.*)$/.exec(line)) || (m = /^-\s+(.*)$/.exec(line))) {
+        if (!list) { para = null; list = el("ul"); into.append(list); }
+        const li = el("li");
+        if (/^- \[/.test(line)) { li.className = "task"; li.append(el("span", "box"), el("span", null, m[1])); } else li.textContent = m[1];
+        list.append(li);
+        continue;
+      }
+      list = null;
+      if (!para) { para = el("p"); into.append(para); } else para.append(document.createElement("br"));
+      para.append(document.createTextNode(line));
+    }
+  }
+  function setSourceMode(on) {
+    sourceMode = on;
+    ui.preview.hidden = on; ui.source.hidden = !on;
+    ui.showPreview.setAttribute("aria-pressed", String(!on));
+    ui.showSource.setAttribute("aria-pressed", String(on));
+  }
+  ui.showPreview.addEventListener("click", () => setSourceMode(false));
+  ui.showSource.addEventListener("click", () => setSourceMode(true));
+  let playerUrl = null;
+  async function showNote(note, { fromHistory = false } = {}) {
+    shown = note;
+    ui.result.hidden = false;
+    ui.exampleTag.hidden = !note.example;
+    const p = note.createdAt ? stamp(new Date(note.createdAt)) : null;
+    ui.eyebrow.textContent = [note.template, p ? `${p.y}.${p.m}.${p.d} ${p.hh}:${p.mm}` : ""].filter(Boolean).join(" · ");
+    ui.file.textContent = note.filename;
+    renderPreview(note.md, ui.preview);
+    ui.source.textContent = note.md;
+    setSourceMode(sourceMode);
+    ui.progress.hidden = true;
+    ui.copy.disabled = false;
+    ui.saveFile.disabled = Boolean(note.example);
+    ui.share.hidden = !navigator.share || Boolean(note.example);
+    ui.reuse.hidden = !fromHistory || !note.transcript;
+    ui.del.hidden = !note.id;
+    resetDelete();
+    say(ui.noteMsg, note.example ? "말하고 정리하기를 누르면 이런 모양으로 정리돼요." : "");
+    if (playerUrl) { URL.revokeObjectURL(playerUrl); playerUrl = null; }
+    ui.player.hidden = true;
+    const aid = (note.audioIds || [])[0];
+    if (aid) {
+      try {
+        const a = await getAudio(aid);
+        if (a && a.blob && shown === note) { playerUrl = URL.createObjectURL(a.blob); ui.player.src = playerUrl; ui.player.hidden = false; }
+      } catch { /* 녹음이 지워졌으면 숨긴다 */ }
+    }
+  }
+  ui.copy.addEventListener("click", () => {
+    if (!shown) return;
+    const fallback = () => {
+      setSourceMode(true);
+      const r = document.createRange(); r.selectNodeContents(ui.source);
+      const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+      say(ui.noteMsg, "글을 선택해 뒀어요. 길게 눌러 복사하세요.");
+    };
+    try { navigator.clipboard.writeText(shown.md).then(() => toast("마크다운을 복사했어요"), fallback); } catch { fallback(); }
+  });
+  ui.saveFile.addEventListener("click", async () => {
+    if (!shown || shown.example) return;
+    if (folder) {
+      try { if (await writeToFolder(shown, true)) { toast("연결한 폴더에 저장했어요"); return; } }
+      catch { /* 아래 내려받기로 */ }
+    }
+    download(shown);
+    toast("다운로드 폴더에 저장했어요");
+  });
+  ui.share.addEventListener("click", async () => {
+    if (!shown) return;
+    const file = new File([shown.md], shown.filename, { type: "text/markdown" });
+    try {
+      if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file], title: shown.title });
+      else await navigator.share({ title: shown.title, text: shown.md });
+    } catch { /* 공유 창을 닫음 */ }
+  });
+  let deleteArmed = false, deleteTimer;
+  function resetDelete() { deleteArmed = false; clearTimeout(deleteTimer); ui.del.textContent = "삭제"; }
+  ui.del.addEventListener("click", async () => {
+    if (!shown || !shown.id) return;
+    if (!deleteArmed) { deleteArmed = true; ui.del.textContent = "한 번 더 누르면 삭제"; deleteTimer = setTimeout(resetDelete, 3000); return; }
+    resetDelete();
+    try { await delNote(shown.id); shown = null; ui.result.hidden = true; toast("삭제했어요"); }
+    catch { say(ui.noteMsg, "삭제하지 못했어요.", "err"); }
+  });
+  ui.reuse.addEventListener("click", () => {
+    if (!shown || !shown.transcript) return;
+    ui.text.value = shown.transcript; pendingAudio = (shown.audioIds || []).slice(); onTextChange();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    say(ui.makeMsg, "받아쓴 말을 다시 넣었어요. 양식을 고르고 정리하기를 누르세요.");
+  });
+
+  // ======================= 정리하기
+  let orgCtl = null;
+  ui.stopOrganize.addEventListener("click", () => { if (orgCtl) orgCtl.abort(); });
+  ui.organize.addEventListener("click", async () => {
+    const text = ui.text.value.trim();
+    if (!text || organizing) return;
+    const pick = pickFor(current);
+    if (!pick || !pick.model) { say(ui.makeMsg, "설정에서 API 키와 정리 모델을 먼저 정해 주세요.", "err"); return; }
+    if (listening) ui.mic.click();
+    const tpl = byName(current), at = new Date();
+    const label = `${PROVIDERS[pick.provider].label.split(" (")[0]} · ${pick.model}`;
+    organizing = true; onTextChange(); say(ui.makeMsg, "");
+    ui.result.hidden = false; ui.exampleTag.hidden = true; ui.player.hidden = true;
+    ui.eyebrow.textContent = `${tpl.name} · 정리하는 중`; ui.file.textContent = "";
+    ui.preview.replaceChildren(); ui.source.textContent = "";
+    ui.progress.hidden = false; ui.progress.textContent = `${label}가 정리하는 중…`;
+    for (const b of [ui.copy, ui.saveFile]) b.disabled = true;
+    ui.share.hidden = true; ui.reuse.hidden = true; ui.del.hidden = true; ui.stopOrganize.hidden = false;
+    say(ui.noteMsg, "");
+    orgCtl = new AbortController();
+    try {
+      const raw = parseJsonLoose(await complete(pick.provider, pick.model, buildPrompt(tpl, text), orgCtl.signal));
+      const data = coerce(tpl, raw);
+      const note = { id: `n-${at.getTime()}`, ...buildNote(tpl, data, text, at, pick.model), template: tpl.name, transcript: text, createdAt: at.getTime(), audioIds: pendingAudio.slice(), model: label };
+      await putNote(note);
+      await showNote(note);
+      let where = "기록에 남겼어요.";
+      if (folder) {
+        try { if (await writeToFolder(note, false)) where = "기록에 남기고 연결한 폴더에도 저장했어요."; }
+        catch { where = "기록에 남겼어요. 폴더 저장은 실패해서 [파일로 저장]을 눌러 주세요."; }
+      }
+      say(ui.noteMsg, where, "ok");
+      ui.text.value = ""; pendingAudio = []; spokenMs = 0; renderTimer();
+      try { localStorage.setItem(DRAFT, ""); } catch { /* 없어도 됨 */ }
+    } catch (e) {
+      ui.progress.hidden = true;
+      if (e && e.code === "cancelled") { ui.result.hidden = !shown; if (shown) showNote(shown); }
+      else { ui.eyebrow.textContent = `${tpl.name} · 정리하지 못함`; say(ui.noteMsg, (e && e.message) || "정리하지 못했어요. 다시 눌러 주세요.", "err"); }
+    } finally {
+      organizing = false; orgCtl = null; ui.stopOrganize.hidden = true; onTextChange();
+    }
+  });
+
+  // ======================= 기록 목록
+  async function renderList() {
+    let notes = [];
+    try { notes = await allNotes(); } catch { ui.listEmpty.textContent = "이 브라우저에서는 기록을 쓸 수 없어요."; }
+    notes.sort((a, b) => b.createdAt - a.createdAt);
+    ui.list.replaceChildren();
+    ui.listEmpty.hidden = notes.length > 0;
+    for (const n of notes) {
+      const b = el("button", "item"); b.type = "button";
+      const p = stamp(new Date(n.createdAt));
+      b.append(el("span", "t", n.title || "제목 없음"), el("span", "m", `${n.template} · ${p.y}.${p.m}.${p.d} ${p.hh}:${p.mm}${n.model ? " · " + n.model : ""}`));
+      b.addEventListener("click", async () => { selectTab("make"); await showNote(n, { fromHistory: true }); ui.result.scrollIntoView({ block: "start", behavior: "smooth" }); });
+      ui.list.append(b);
+    }
+    return notes;
+  }
+
+  // ======================= 설정 화면
+  function fillDatalist(dl, ids) { dl.replaceChildren(...ids.slice(0, 400).map((id) => { const o = el("option"); o.value = id; return o; })); }
+  function providerOptions(select, withDefault) {
+    const keep = select.value;
+    select.replaceChildren();
+    if (withDefault) { const o = el("option", null, "기본"); o.value = ""; select.append(o); }
+    for (const pid of PIDS) {
+      const o = el("option", null, PROVIDERS[pid].label.split(" (")[0] + (ready(pid) ? "" : " (키 없음)"));
+      o.value = pid; o.disabled = !ready(pid);
+      select.append(o);
+    }
+    select.value = keep;
+  }
+  function renderProviders() {
+    const box = $("#providers");
+    box.replaceChildren();
+    for (const pid of PIDS) {
+      const p = PROVIDERS[pid];
+      const d = el("details", "prov");
+      const sum = el("summary");
+      const stateEl = el("span", "pstate" + (ready(pid) ? " on" : ""), ready(pid) ? "연결됨" : "키 없음");
+      sum.append(el("span", "pname", p.label), stateEl);
+      const body = el("div", "pbody");
+      if (p.custom) {
+        const bl = el("label", "label", "주소 (…/v1 까지)"); bl.htmlFor = `base-${pid}`;
+        const bi = el("input"); bi.type = "url"; bi.id = `base-${pid}`; bi.className = "mono"; bi.placeholder = "https://example.com/v1"; bi.value = S.bases[pid] || ""; bi.autocomplete = "off";
+        bi.addEventListener("change", () => { S.bases[pid] = bi.value.trim(); saveSettings(); refreshAll(); });
+        body.append(bl, bi);
+      }
+      const kl = el("label", "label", "API 키"); kl.htmlFor = `key-${pid}`;
+      const kr = el("div", "row");
+      const ki = el("input"); ki.type = "password"; ki.id = `key-${pid}`; ki.className = "mono grow"; ki.autocomplete = "off"; ki.spellcheck = false; ki.value = S.keys[pid] || ""; ki.placeholder = "키를 붙여 넣기";
+      const show = el("button", "btn small", "보기"); show.type = "button";
+      show.addEventListener("click", () => { ki.type = ki.type === "password" ? "text" : "password"; show.textContent = ki.type === "password" ? "보기" : "숨기기"; });
+      ki.addEventListener("change", () => {
+        S.keys[pid] = ki.value.trim(); saveSettings();
+        stateEl.textContent = ready(pid) ? "연결됨" : "키 없음"; stateEl.classList.toggle("on", ready(pid));
+        refreshAll();
+        if (ready(pid)) load.click();
+      });
+      kr.append(ki, show);
+      const lr = el("div", "row");
+      const load = el("button", "btn small", "모델 불러오기"); load.type = "button";
+      const st = el("span", "msg grow");
+      const got = S.models[pid];
+      if (got && got.ids && got.ids.length) say(st, `${got.ids.length}개 · 최신: ${got.ids.slice(0, 3).join(", ")}`);
+      else if (p.suggest.length) say(st, `추천: ${p.suggest.join(", ")}`);
+      load.addEventListener("click", async () => {
+        if (!ready(pid)) { say(st, p.custom ? "주소와 키를 넣어 주세요." : "키를 먼저 넣어 주세요.", "err"); return; }
+        load.disabled = true; say(st, "불러오는 중…");
+        try {
+          const ids = await fetchModels(pid);
+          say(st, ids.length ? `${ids.length}개 · 최신: ${ids.slice(0, 3).join(", ")}` : "받은 모델이 없어요. 모델 이름을 직접 써 주세요.", ids.length ? "ok" : "err");
+          if (!S.organize.provider || !ready(S.organize.provider)) { S.organize = { provider: pid, model: defaultModel(pid) }; saveSettings(); }
+          refreshAll();
+        } catch (e) { say(st, e.message, "err"); }
+        finally { load.disabled = false; }
+      });
+      lr.append(load, st);
+      body.append(kl, kr, lr);
+      d.append(sum, body);
+      box.append(d);
+    }
+  }
+  function bindPick(provSel, modelIn, dl, get, set, withDefault) {
+    providerOptions(provSel, withDefault);
+    const cur = get();
+    provSel.value = cur.provider || "";
+    modelIn.value = cur.model || "";
+    modelIn.disabled = !provSel.value;
+    fillDatalist(dl, provSel.value ? modelList(provSel.value) : []);
+    provSel.onchange = () => {
+      const pid = provSel.value;
+      modelIn.disabled = !pid;
+      fillDatalist(dl, pid ? modelList(pid) : []);
+      modelIn.value = pid ? defaultModel(pid) : "";
+      set({ provider: pid, model: modelIn.value });
+      renderUsing();
+    };
+    modelIn.onchange = () => { set({ provider: provSel.value, model: modelIn.value.trim() }); renderUsing(); };
+  }
+  function renderPicks() {
+    bindPick($("#def-prov"), $("#def-model"), $("#dl-def"), () => S.organize, (v) => { S.organize = v; saveSettings(); }, false);
+    const box = $("#tpl-picks");
+    box.replaceChildren();
+    TEMPLATES.forEach((t, i) => {
+      const wrap = el("div", "pick");
+      wrap.append(el("span", "label", t.name));
+      const row = el("div", "pick-row");
+      const sel = el("select"); sel.id = `tp-prov-${i}`; sel.setAttribute("aria-label", `${t.name} 회사`);
+      const inp = el("input"); inp.type = "text"; inp.className = "mono"; inp.id = `tp-model-${i}`; inp.autocomplete = "off"; inp.spellcheck = false; inp.placeholder = "기본 모델"; inp.setAttribute("list", `dl-tp-${i}`); inp.setAttribute("aria-label", `${t.name} 모델`);
+      const dl = el("datalist"); dl.id = `dl-tp-${i}`;
+      row.append(sel, inp, dl);
+      wrap.append(row);
+      box.append(wrap);
+      bindPick(sel, inp, dl, () => S.perTemplate[t.name] || { provider: "", model: "" }, (v) => { if (v.provider) S.perTemplate[t.name] = v; else delete S.perTemplate[t.name]; saveSettings(); }, true);
+    });
+  }
+  function renderStt() {
+    for (const r of document.querySelectorAll('input[name="stt"]')) {
+      r.checked = r.value === S.stt.mode;
+      r.onchange = () => { S.stt = { mode: r.value, model: "" }; saveSettings(); renderStt(); };
+    }
+    const mode = S.stt.mode;
+    $("#stt-model-wrap").hidden = mode === "browser";
+    const inp = $("#stt-model"), dl = $("#dl-stt");
+    if (mode === "gemini") { fillDatalist(dl, modelList("gemini")); inp.placeholder = "gemini-3.5-flash-lite"; }
+    if (mode === "openai") { const got = (S.models.openai && S.models.openai.stt) || []; fillDatalist(dl, got.length ? got : ["gpt-4o-transcribe", "gpt-4o-mini-transcribe", "whisper-1"]); inp.placeholder = "whisper-1"; }
+    inp.value = S.stt.model || "";
+    inp.onchange = () => { S.stt.model = inp.value.trim(); saveSettings(); };
+  }
+  async function renderFolder() {
+    $("#folder-wrap").hidden = !canFolder;
+    if (!canFolder) return;
+    try { folder = (await kvGet("folder")) || null; } catch { folder = null; }
+    $("#folder-state").textContent = folder ? `연결됨: ${folder.name}` : "연결한 폴더 없음";
+  }
+  $("#pick-folder").addEventListener("click", async () => {
+    try {
+      const h = await window.showDirectoryPicker({ mode: "readwrite", id: "voice-note" });
+      folder = h; await kvSet("folder", h);
+      $("#folder-state").textContent = `연결됨: ${h.name}`;
+      toast("폴더를 연결했어요");
+    } catch { /* 고르지 않음 */ }
+  });
+  let wipeArmed = false;
+  $("#wipe").addEventListener("click", (e) => {
+    const b = e.currentTarget;
+    if (!wipeArmed) { wipeArmed = true; b.textContent = "한 번 더 누르면 지움"; setTimeout(() => { wipeArmed = false; b.textContent = "모든 키 지우기"; }, 3000); return; }
+    wipeArmed = false; b.textContent = "모든 키 지우기";
+    S.keys = {}; saveSettings(); refreshAll(); toast("키를 모두 지웠어요");
+  });
+  function refreshAll() { renderProviders(); renderPicks(); renderStt(); renderUsing(); }
+
+  // ======================= 처음
+  const EXAMPLE_MD = [
+    "---", "title: 퀵메모 위젯 음성 입력", "created: 2026-12-02 08:41", "tags: [음성메모, 퀵메모]", "양식: 생각 정리", "모델: deepseek-chat", "---",
+    "# 퀵메모 위젯 음성 입력", "",
+    "위젯 마이크를 누르면 바로 이 앱이 열리게 하자. 말이 끝나면 정리된 글이 퀵메모로 들어가면 좋겠음.", "",
+    "짧은 말은 받아쓰기만, 길어지면 정리까지.", "",
+    "## 할 일", "- [ ] 퀵메모 위젯에서 여는 주소 정하기", "",
+    "> [!quote]- 받아쓴 말", "> 어 그러니까 퀵메모 위젯에서 마이크 누르면 바로 이게 열리게 하고.", "> 말 끝나면 정리된 글이 퀵메모로 들어가면 좋겠어.", "",
+  ].join("\n");
+
+  refreshAll();
+  renderFolder();
+  onTextChange();
+  renderTimer();
+  pruneAudio().catch(() => {});
+  renderList().then((notes) => {
+    if (!notes || !notes.length) showNote({ example: true, md: EXAMPLE_MD, filename: "2026-12-02 0841 퀵메모 위젯 음성 입력.md", template: "생각 정리 · 예시", createdAt: 0 });
+  });
+  let startTab = "make";
+  try { startTab = localStorage.getItem("voice-note.tab") || "make"; } catch { /* 없어도 됨 */ }
+  selectTab(TABS.includes(startTab) ? startTab : "make");
+  if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+
+  // 시험용: 브라우저 콘솔이나 자동 시험에서 순수 함수만 꺼내 쓴다
+  window.__voiceNote = { buildNote, buildPrompt, parseJsonLoose, coerce, renderSkeleton, TEMPLATES };
+})();
+</script>
+</body>
+</html>
