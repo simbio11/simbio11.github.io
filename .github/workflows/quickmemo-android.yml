@@ -9,6 +9,8 @@ on:
     paths:
       - "quickmemo/**"
       - "quickmemo-app/**"
+      - "!quickmemo-app/download/**"
+      - "!quickmemo-app/README.md"
       - ".github/workflows/quickmemo-android.yml"
   workflow_dispatch:
 
