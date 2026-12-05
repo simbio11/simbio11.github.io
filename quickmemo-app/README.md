@@ -12,8 +12,8 @@
 `main`에 `quickmemo/` 나 `quickmemo-app/` 이 바뀌어 올라가면 GitHub Actions
 (`.github/workflows/quickmemo-android.yml`)가 APK와 AAB를 만들어 릴리스에 올려요.
 
-- 최신 APK (서명 비밀번호 시크릿을 넣은 뒤부터): https://github.com/simbio11/simbio11.github.io/releases/latest/download/quickmemo.apk
-- 첫 버전 1.0.2: https://simbio11.github.io/quickmemo-app/download/quickmemo.apk (같은 키로 서명됨)
+- 최신 APK: https://github.com/simbio11/simbio11.github.io/releases/latest/download/quickmemo.apk
+- 짧은 주소: https://simbio11.github.io/quickmemo-app/download/ (위 최신 APK로 바로 이어져요)
 - 시크릿이 없으면 서명 전 APK가 비공개 초안 릴리스로만 올라가요. 시크릿을 넣은 뒤 남은 초안은 지워도 돼요.
 
 ## 서명 키

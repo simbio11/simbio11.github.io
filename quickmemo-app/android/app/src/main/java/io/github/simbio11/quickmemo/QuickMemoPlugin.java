@@ -3,6 +3,9 @@ package io.github.simbio11.quickmemo;
 import android.Manifest;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
@@ -12,6 +15,12 @@ import android.provider.CalendarContract;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
+import android.view.View;
+import android.view.inputmethod.InputMethodManager;
+import android.webkit.WebView;
+import androidx.activity.OnBackPressedCallback;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
@@ -40,6 +49,9 @@ import java.util.TimeZone;
  * - speechStart / speechStop / "speech" 이벤트: 휴대폰 음성 인식으로 받아쓰기 (멈추기 전까지 계속)
  * - saveFile: 파일로 저장 (어디에 둘지 휴대폰 '파일' 화면에서 고른다)
  * - shareText: 다른 앱으로 보내기
+ * - copyText: 클립보드에 복사
+ * - showKeyboard: 메모 칸에 키보드를 올린다
+ * - "back" 이벤트 / exitApp: 뒤로 가기 버튼은 웹 화면이 먼저 처리하고(시트 닫기 등), 더 갈 곳이 없으면 앱을 뒤로 보낸다
  */
 @CapacitorPlugin(name = "QuickMemo", permissions = { @Permission(alias = "microphone", strings = { Manifest.permission.RECORD_AUDIO }) })
 public class QuickMemoPlugin extends Plugin {
@@ -55,6 +67,54 @@ public class QuickMemoPlugin extends Plugin {
     @Override
     public void load() {
         pendingAction = takeFrom(getActivity().getIntent());
+        getActivity()
+            .getOnBackPressedDispatcher()
+            .addCallback(
+                getActivity(),
+                new OnBackPressedCallback(true) {
+                    @Override
+                    public void handleOnBackPressed() {
+                        if (hasListeners("back")) notifyListeners("back", new JSObject());
+                        else getActivity().moveTaskToBack(true);
+                    }
+                }
+            );
+    }
+
+    @PluginMethod
+    public void exitApp(PluginCall call) {
+        getActivity().runOnUiThread(() -> getActivity().moveTaskToBack(true));
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void copyText(PluginCall call) {
+        String text = call.getString("text", "");
+        getActivity().runOnUiThread(() -> {
+            try {
+                ClipboardManager cm = (ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
+                cm.setPrimaryClip(ClipData.newPlainText("퀵메모", text));
+                call.resolve();
+            } catch (Exception e) {
+                call.reject("복사하지 못했어요");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void showKeyboard(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            WebView wv = getBridge().getWebView();
+            wv.requestFocus();
+            // 웹 화면에서 메모 칸에 포커스를 준 직후라 잠깐 기다렸다가 올린다
+            wv.postDelayed(() -> {
+                View target = getActivity().getCurrentFocus() != null ? getActivity().getCurrentFocus() : wv;
+                WindowCompat.getInsetsController(getActivity().getWindow(), target).show(WindowInsetsCompat.Type.ime());
+                InputMethodManager imm = (InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+                if (imm != null) imm.showSoftInput(target, InputMethodManager.SHOW_IMPLICIT);
+            }, 120);
+            call.resolve();
+        });
     }
 
     @Override

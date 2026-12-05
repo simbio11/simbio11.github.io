@@ -300,12 +300,26 @@ function runAct(i, act) {
   else if (act.type === "reroll") { for (const k of [...rolls.keys()]) if (k.startsWith(act.key + "#")) rolls.delete(k); analyze(); }
 }
 function openUrl(url) {
-  if (native.has("open")) { native.open(url); return; }
+  if (native.has("open")) { native.open(url).catch((e) => toast((e && e.message) || "열지 못했어요")); return; }
   if (/^(tel|sms|mailto):/.test(url)) { location.href = url; return; }
   window.open(url, "_blank", "noopener");
 }
-async function copyText(text, done = "복사했어요") {
-  try { await navigator.clipboard.writeText(text); toast(done); } catch { toast("복사하지 못했어요"); }
+// 복사: 앱에서는 휴대폰 클립보드로, 웹에서는 브라우저 복사(안 되면 옛 방식)로
+async function copyText(text, done = "복사했어요", fail = "복사하지 못했어요") {
+  try {
+    if (native.has("copy")) await native.copy(text);
+    else if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(text);
+    else throw new Error("no clipboard");
+    toast(done);
+  } catch {
+    const t = el("textarea");
+    t.value = text; t.setAttribute("readonly", ""); t.style.cssText = "position:fixed;top:-1000px;opacity:0";
+    document.body.append(t); t.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch { ok = false; }
+    t.remove();
+    toast(ok ? done : fail);
+  }
 }
 function openLinked(title) {
   const t = title.toLowerCase();
@@ -784,13 +798,33 @@ async function remindAt(i, r) {
 // 위젯·공유·알림으로 앱이 열렸을 때
 function nativeAction(a) {
   if (!a || !a.type) return;
-  if (a.type === "open") { const m = all.find((x) => x.id === a.id); if (m) openMemo(m); return; }
+  if (sheetOpen) closeSheet();
+  if (a.type === "open") {
+    const m = all.find((x) => x.id === a.id);
+    if (m) openMemo(m); else toast("그 메모를 찾지 못했어요. 지워졌을 수 있어요.");
+    return;
+  }
   flushSave();
   if (cur.body.trim() || cur.audioIds.length) showMemo(blankMemo());
   selectTab("memo");
-  if (a.type === "share") { setText(`${String(a.text || "").trim()}\n`); toast("공유받은 내용으로 새 메모를 만들었어요"); return; }
-  ta.focus();
-  if (a.type === "voice") startListening();
+  if (a.type === "share") { setText(`${String(a.text || "").trim()}\n`); toast("공유받은 내용으로 새 메모를 만들었어요"); focusEditor(); return; }
+  if (a.type === "voice") { if (!isListening()) startListening(); return; }
+  focusEditor();
+}
+// 메모 칸에 커서를 두고, 앱에서는 키보드까지 올린다
+function focusEditor() {
+  ta.focus({ preventScroll: true });
+  const end = ta.value.length;
+  ta.setSelectionRange(end, end);
+  if (native.has("keyboard")) native.keyboard().catch(() => {});
+}
+// 안드로이드 뒤로 가기: 열린 창 닫기 → 받아쓰기 멈추기 → 메모 화면으로 → 앱 나가기
+function nativeBack() {
+  if (sheetOpen) { closeSheet(); return; }
+  if (isListening()) { stopListening(); return; }
+  if ($("#view-memo").hidden) { selectTab("memo"); return; }
+  flushSave();
+  native.exit().catch(() => {});
 }
 // 위젯에 보낼 메모 목록 (고정 먼저, 최근 순으로 4개)
 let widgetTimer = null;
@@ -1074,7 +1108,7 @@ $("#ai-run").addEventListener("click", async () => {
 $("#ai-stop").addEventListener("click", () => { if (aiCtl) aiCtl.abort(); });
 $("#ai-close").addEventListener("click", closeSheet);
 $("#ai-copy").addEventListener("click", async () => {
-  try { await navigator.clipboard.writeText(aiOut); toast("복사했어요"); } catch { toast("복사하지 못했어요. 글을 길게 눌러 복사해 주세요."); }
+  copyText(aiOut, "복사했어요", "복사하지 못했어요. 글을 길게 눌러 복사해 주세요.");
 });
 $("#ai-file").addEventListener("click", () => {
   const m = { body: aiOut, createdAt: Date.now() };
@@ -1138,7 +1172,7 @@ $("#m-pin").addEventListener("click", async () => {
 });
 $("#m-file").addEventListener("click", () => download(fileNameOf(cur), mdOf(cur), "text/markdown;charset=utf-8"));
 $("#m-copy").addEventListener("click", async () => {
-  try { await navigator.clipboard.writeText(cur.body); toast("복사했어요"); } catch { toast("복사하지 못했어요"); }
+  copyText(cur.body);
 });
 $("#m-share").addEventListener("click", async () => {
   if (native.has("share")) { native.share(titleOf(cur.body), cur.body).catch((e) => toast((e && e.message) || "보내지 못했어요")); return; }
@@ -1376,6 +1410,7 @@ $("#restore-file").addEventListener("change", async (e) => {
     }
     rebuildVocab();
     renderWords();
+    pushWidget();
     toast(n ? `메모 ${n}개를 불러왔어요` : "새로 불러올 메모가 없었어요");
   } catch { toast("백업 파일을 읽지 못했어요. 퀵메모에서 내보낸 .json 파일인지 확인해 주세요."); }
 });
@@ -1405,12 +1440,22 @@ async function init() {
   const shared = [q.get("title"), q.get("text"), q.get("url")].filter(Boolean).join("\n").trim();
   if (shared) { history.replaceState(null, "", location.pathname); setText(shared + "\n"); toast("공유받은 내용으로 새 메모를 만들었어요"); }
   if (native.is) {
+    // 앱: 백업 파일은 메신저 등으로 받으면 종류가 흐릿하게 붙는다 → 아무 파일이나 고르게 하고 내용으로 확인
+    $("#restore-file").removeAttribute("accept");
+    // 앱: 화면 속 웹 링크(키 발급 페이지 등)는 휴대폰 브라우저로
+    document.addEventListener("click", (e) => {
+      const a = e.target.closest && e.target.closest("a[href]");
+      if (!a || !/^(https?:|mailto:|tel:)/i.test(a.getAttribute("href") || "")) return;
+      e.preventDefault();
+      openUrl(a.href);
+    });
     $("#list-hint").textContent = "메모는 이 휴대폰의 퀵메모 앱에만 있어요. 설정 → 저장에서 백업 파일을 만들어 둘 수 있어요.";
     $("#stt-browser-label").innerHTML = "휴대폰 음성 인식 <small>무료. 말하는 동안 바로 글자가 들어가요. 멈추기 전까지 계속 들어요.</small>";
   }
-  await native.init({ onAction: nativeAction });
-  if (shared) return;
+  const started = await native.init({ onAction: nativeAction, onBack: nativeBack });
+  if (shared || started) return;
   if (q.has("voice")) startListening();
+  else if (native.is) focusEditor(); // 앱은 열자마자 바로 쓸 수 있게
   else if (matchMedia("(pointer: fine)").matches) ta.focus();
 }
 init();
