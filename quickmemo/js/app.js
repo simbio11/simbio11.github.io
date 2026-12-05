@@ -757,7 +757,7 @@ $("#cal-go").addEventListener("click", () => {
   const p = calPicked();
   if (!p) { $("#cal-date").focus(); return; }
   const title = $("#cal-title").value.trim() || "일정";
-  if (native.has("calendar")) native.calendar(title, p);
+  if (native.has("calendar")) native.calendar(title, p).catch(() => openUrl(googleCalendarUrl(title, p)));
   else window.open(googleCalendarUrl(title, p), "_blank", "noopener");
   tagLine(p);
   closeSheet();
@@ -793,7 +793,7 @@ function pushWidget() {
   clearTimeout(widgetTimer);
   widgetTimer = setTimeout(() => {
     const items = all.filter((m) => m.body.trim()).sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || b.updatedAt - a.updatedAt)
-      .slice(0, 4).map((m) => ({ id: m.id, title: titleOf(m.body), preview: previewOf(m.body).slice(0, 80), when: whenText(m.updatedAt), pinned: Boolean(m.pinned) }));
+      .slice(0, 4).map((m) => ({ id: m.id, title: titleOf(m.body), preview: previewOf(m.body).slice(0, 80), at: m.updatedAt, pinned: Boolean(m.pinned) }));
     native.widget(items);
   }, 400);
 }
@@ -845,8 +845,8 @@ async function startNativeSpeech() {
   try {
     await native.speech.run({
       onPartial: (t) => { $("#listen-text").textContent = t || "듣는 중"; },
-      onFinal: (t) => insertSpoken(t),
-      shouldContinue: () => listening,
+      onFinal: (t) => { insertSpoken(t); $("#listen-text").textContent = "듣는 중"; },
+      onError: (msg) => micError(msg),
       onEnd: () => { listening = false; setListen("idle"); },
     });
   } catch (e) { listening = false; setListen("idle"); micError((e && e.message) || "음성 인식을 시작하지 못했어요."); }
@@ -1398,8 +1398,8 @@ async function init() {
   const shared = [q.get("title"), q.get("text"), q.get("url")].filter(Boolean).join("\n").trim();
   if (shared) { history.replaceState(null, "", location.pathname); setText(shared + "\n"); toast("공유받은 내용으로 새 메모를 만들었어요"); }
   await native.init({ onAction: nativeAction });
-  if (shared) { /* 이미 처리 */ }
-  else if (q.has("voice")) startListening();
+  if (shared) return;
+  if (q.has("voice")) startListening();
   else if (matchMedia("(pointer: fine)").matches) ta.focus();
 }
 init();

@@ -1,0 +1,442 @@
+package io.github.simbio11.quickmemo;
+
+import android.Manifest;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.CalendarContract;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Calendar;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
+import java.util.TimeZone;
+
+/**
+ * 웹 화면(js/native.js)이 부르는 퀵메모 전용 기능.
+ * - openUrl: 전화·문자·메일·지도·링크를 알맞은 앱으로 연다
+ * - addCalendarEvent: 휴대폰 캘린더 앱의 '일정 추가' 화면을 채워서 연다
+ * - setWidgetData: 홈 화면 위젯에 보여 줄 메모 목록을 저장하고 위젯을 새로 그린다
+ * - takeAction / "action" 이벤트: 위젯 버튼이나 '공유'로 앱이 열렸을 때 할 일
+ * - speechStart / speechStop / "speech" 이벤트: 휴대폰 음성 인식으로 받아쓰기 (멈추기 전까지 계속)
+ */
+@CapacitorPlugin(name = "QuickMemo", permissions = { @Permission(alias = "microphone", strings = { Manifest.permission.RECORD_AUDIO }) })
+public class QuickMemoPlugin extends Plugin {
+
+    static final String EXTRA_ACTION = "qm_action";
+    static final String EXTRA_ID = "qm_id";
+    private static final Set<String> SCHEMES = new HashSet<>(
+        Arrays.asList("http", "https", "tel", "sms", "smsto", "mailto", "geo", "intent", "market", "nmap", "kakaomap")
+    );
+
+    private JSObject pendingAction;
+
+    @Override
+    public void load() {
+        pendingAction = takeFrom(getActivity().getIntent());
+    }
+
+    @Override
+    protected void handleOnNewIntent(Intent intent) {
+        super.handleOnNewIntent(intent);
+        JSObject a = takeFrom(intent);
+        if (a != null) notifyListeners("action", a, true);
+    }
+
+    // 인텐트에서 할 일을 꺼내고, 다시 처리되지 않게 지운다
+    private JSObject takeFrom(Intent intent) {
+        if (intent == null) return null;
+        JSObject a = null;
+        String act = intent.getStringExtra(EXTRA_ACTION);
+        if (act != null) {
+            a = new JSObject();
+            a.put("type", act);
+            String id = intent.getStringExtra(EXTRA_ID);
+            if (id != null) a.put("id", id);
+        } else if (Intent.ACTION_SEND.equals(intent.getAction())) {
+            String type = intent.getType();
+            if (type != null && type.startsWith("text/")) {
+                CharSequence text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+                String subject = intent.getStringExtra(Intent.EXTRA_SUBJECT);
+                String body = text == null ? "" : text.toString().trim();
+                if (subject != null && !subject.trim().isEmpty() && !body.contains(subject.trim())) {
+                    body = subject.trim() + (body.isEmpty() ? "" : "\n" + body);
+                }
+                if (!body.isEmpty()) {
+                    a = new JSObject();
+                    a.put("type", "share");
+                    a.put("text", body);
+                }
+            }
+        }
+        if (a != null && intent == getActivity().getIntent()) {
+            getActivity().setIntent(new Intent(getActivity(), MainActivity.class).setAction(Intent.ACTION_MAIN));
+        }
+        return a;
+    }
+
+    @PluginMethod
+    public void takeAction(PluginCall call) {
+        JSObject r = new JSObject();
+        if (pendingAction != null) r.put("action", pendingAction);
+        pendingAction = null;
+        call.resolve(r);
+    }
+
+    // ============ 링크 열기
+    @PluginMethod
+    public void openUrl(PluginCall call) {
+        String url = call.getString("url");
+        if (url == null || url.isEmpty()) {
+            call.reject("열 주소가 없어요");
+            return;
+        }
+        Uri uri = Uri.parse(url);
+        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+        if (!SCHEMES.contains(scheme)) {
+            call.reject("열 수 없는 주소예요");
+            return;
+        }
+        Intent intent;
+        String fallback = null;
+        try {
+            switch (scheme) {
+                case "tel":
+                    intent = new Intent(Intent.ACTION_DIAL, uri);
+                    break;
+                case "sms":
+                case "smsto":
+                case "mailto":
+                    intent = new Intent(Intent.ACTION_SENDTO, uri);
+                    break;
+                case "intent":
+                    intent = Intent.parseUri(url, Intent.URI_INTENT_SCHEME);
+                    intent.addCategory(Intent.CATEGORY_BROWSABLE);
+                    intent.setComponent(null);
+                    intent.setSelector(null);
+                    fallback = intent.getStringExtra("browser_fallback_url");
+                    break;
+                default:
+                    intent = new Intent(Intent.ACTION_VIEW, uri);
+            }
+        } catch (Exception e) {
+            call.reject("주소를 읽지 못했어요");
+            return;
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            getActivity().startActivity(intent);
+            call.resolve();
+        } catch (ActivityNotFoundException e) {
+            if (fallback != null) {
+                try {
+                    getActivity().startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(fallback)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    call.resolve();
+                    return;
+                } catch (ActivityNotFoundException ignored) {}
+            }
+            call.reject("이 주소를 열 수 있는 앱이 없어요");
+        }
+    }
+
+    // ============ 캘린더
+    @PluginMethod
+    public void addCalendarEvent(PluginCall call) {
+        String title = call.getString("title", "");
+        Long begin = number(call, "begin");
+        Long end = number(call, "end");
+        boolean allDay = Boolean.TRUE.equals(call.getBoolean("allDay", false));
+        if (begin == null) {
+            call.reject("날짜가 없어요");
+            return;
+        }
+        if (end == null || end <= begin) end = begin + 3600_000L;
+        if (allDay) {
+            // 하루 종일 일정은 캘린더가 UTC 자정으로 읽는다
+            begin = utcMidnight(begin);
+            end = Math.max(utcMidnight(end), begin + 86_400_000L);
+        }
+        Intent intent = new Intent(Intent.ACTION_INSERT)
+            .setData(CalendarContract.Events.CONTENT_URI)
+            .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, (long) begin)
+            .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, (long) end)
+            .putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, allDay)
+            .putExtra(CalendarContract.Events.TITLE, title)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        String desc = call.getString("description");
+        if (desc != null && !desc.isEmpty()) intent.putExtra(CalendarContract.Events.DESCRIPTION, desc);
+        try {
+            getActivity().startActivity(intent);
+            call.resolve();
+        } catch (ActivityNotFoundException e) {
+            call.reject("캘린더 앱이 없어요");
+        }
+    }
+
+    private static Long number(PluginCall call, String key) {
+        Object v = call.getData().opt(key);
+        return v instanceof Number ? ((Number) v).longValue() : null;
+    }
+
+    private static long utcMidnight(long localMillis) {
+        Calendar local = Calendar.getInstance();
+        local.setTimeInMillis(localMillis);
+        Calendar utc = Calendar.getInstance(TimeZone.getTimeZone("UTC"));
+        utc.clear();
+        utc.set(local.get(Calendar.YEAR), local.get(Calendar.MONTH), local.get(Calendar.DAY_OF_MONTH), 0, 0, 0);
+        return utc.getTimeInMillis();
+    }
+
+    // ============ 위젯
+    @PluginMethod
+    public void setWidgetData(PluginCall call) {
+        WidgetData.save(getContext(), call.getString("json", "[]"));
+        WidgetData.refreshAll(getContext());
+        call.resolve();
+    }
+
+    // ============ 받아쓰기
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private SpeechRecognizer recognizer;
+    private boolean speechActive = false; // 시작해서 'end'를 보내기 전까지
+    private boolean speechWanted = false; // 사용자가 멈추기 전까지 계속 다시 켠다
+    private String speechLang = "ko-KR";
+    private int speechErrors = 0;
+    private Runnable stopGuard;
+    private final Runnable restart = () -> {
+        if (!speechWanted) return;
+        try {
+            listenOnce();
+        } catch (Exception e) {
+            endSpeech("음성 인식이 멈췄어요.");
+        }
+    };
+
+    @PluginMethod
+    public void speechAvailable(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("available", SpeechRecognizer.isRecognitionAvailable(getContext()));
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void speechStart(PluginCall call) {
+        if (getPermissionState("microphone") != PermissionState.GRANTED) {
+            call.reject("마이크 권한을 허용해 주세요. 휴대폰 설정 → 앱 → 퀵메모 → 권한");
+            return;
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(getContext())) {
+            call.reject("이 휴대폰에서 음성 인식을 쓸 수 없어요. Google 앱이 켜져 있는지 확인해 주세요.");
+            return;
+        }
+        String lang = call.getString("language", "ko-KR");
+        main.post(() -> {
+            if (speechActive) endSpeech(null);
+            speechLang = lang;
+            speechActive = true;
+            speechWanted = true;
+            speechErrors = 0;
+            try {
+                listenOnce();
+                call.resolve();
+            } catch (Exception e) {
+                endSpeech(null);
+                call.reject("음성 인식을 시작하지 못했어요.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void speechStop(PluginCall call) {
+        main.post(() -> {
+            stopSpeech();
+            call.resolve();
+        });
+    }
+
+    @Override
+    protected void handleOnPause() {
+        super.handleOnPause();
+        // 앱을 벗어나면 마이크를 쓸 수 없으니 멈춘다
+        main.post(this::stopSpeech);
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        super.handleOnDestroy();
+        main.removeCallbacksAndMessages(null);
+        destroyRecognizer();
+    }
+
+    private void listenOnce() {
+        destroyRecognizer();
+        recognizer = SpeechRecognizer.createSpeechRecognizer(getContext());
+        recognizer.setRecognitionListener(new Listener(recognizer));
+        Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, speechLang);
+        i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+        i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+        i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getContext().getPackageName());
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L);
+        recognizer.startListening(i);
+    }
+
+    private void stopSpeech() {
+        if (!speechActive) return;
+        speechWanted = false;
+        main.removeCallbacks(restart);
+        if (recognizer != null) {
+            try {
+                recognizer.stopListening(); // 마지막 말을 마저 받아 onResults로 온다
+            } catch (Exception ignored) {}
+        }
+        if (stopGuard != null) main.removeCallbacks(stopGuard);
+        stopGuard = () -> endSpeech(null);
+        main.postDelayed(stopGuard, 2500);
+    }
+
+    private void endSpeech(String error) {
+        if (!speechActive) return;
+        speechActive = false;
+        speechWanted = false;
+        main.removeCallbacks(restart);
+        if (stopGuard != null) {
+            main.removeCallbacks(stopGuard);
+            stopGuard = null;
+        }
+        destroyRecognizer();
+        if (error != null) emit("error", error);
+        emit("end", null);
+    }
+
+    private void destroyRecognizer() {
+        if (recognizer == null) return;
+        try {
+            recognizer.cancel();
+            recognizer.destroy();
+        } catch (Exception ignored) {}
+        recognizer = null;
+    }
+
+    private void emit(String type, String text) {
+        JSObject d = new JSObject();
+        d.put("type", type);
+        if (text != null) d.put("text", text);
+        notifyListeners("speech", d);
+    }
+
+    private static String first(Bundle b) {
+        if (b == null) return null;
+        ArrayList<String> list = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+        return list == null || list.isEmpty() ? null : list.get(0);
+    }
+
+    private static String errorText(int code) {
+        switch (code) {
+            case SpeechRecognizer.ERROR_NETWORK:
+            case SpeechRecognizer.ERROR_NETWORK_TIMEOUT:
+            case SpeechRecognizer.ERROR_SERVER:
+                return "음성 인식에 인터넷 연결이 필요해요.";
+            case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS:
+                return "마이크 권한을 허용해 주세요. 휴대폰 설정 → 앱 → 퀵메모 → 권한";
+            case SpeechRecognizer.ERROR_AUDIO:
+                return "마이크를 쓸 수 없어요. 다른 앱이 마이크를 쓰고 있는지 확인해 주세요.";
+            case SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED:
+            case SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE:
+                return "이 휴대폰 음성 인식에서 한국어를 쓸 수 없어요. Google 앱의 음성 설정을 확인해 주세요.";
+            default:
+                return "음성 인식이 멈췄어요. (코드 " + code + ")";
+        }
+    }
+
+    private class Listener implements RecognitionListener {
+
+        private final SpeechRecognizer owner;
+
+        Listener(SpeechRecognizer owner) {
+            this.owner = owner;
+        }
+
+        private boolean current() {
+            return owner == recognizer && speechActive;
+        }
+
+        private void next() {
+            if (speechWanted) main.postDelayed(restart, 60);
+            else endSpeech(null);
+        }
+
+        @Override
+        public void onPartialResults(Bundle partial) {
+            if (!current()) return;
+            String t = first(partial);
+            if (t != null && !t.isEmpty()) emit("partial", t);
+        }
+
+        @Override
+        public void onResults(Bundle results) {
+            if (!current()) return;
+            speechErrors = 0;
+            String t = first(results);
+            if (t != null && !t.trim().isEmpty()) emit("final", t);
+            next();
+        }
+
+        @Override
+        public void onError(int code) {
+            if (!current()) return;
+            if (!speechWanted) {
+                endSpeech(null);
+                return;
+            }
+            if (code == SpeechRecognizer.ERROR_NO_MATCH || code == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                next(); // 조용했을 뿐: 다시 듣는다
+                return;
+            }
+            boolean retry =
+                code == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
+                code == SpeechRecognizer.ERROR_CLIENT ||
+                code == SpeechRecognizer.ERROR_SERVER_DISCONNECTED ||
+                code == SpeechRecognizer.ERROR_TOO_MANY_REQUESTS;
+            if (retry && ++speechErrors <= 3) {
+                main.postDelayed(restart, 400);
+                return;
+            }
+            endSpeech(errorText(code));
+        }
+
+        @Override
+        public void onReadyForSpeech(Bundle params) {}
+
+        @Override
+        public void onBeginningOfSpeech() {}
+
+        @Override
+        public void onRmsChanged(float rmsdB) {}
+
+        @Override
+        public void onBufferReceived(byte[] buffer) {}
+
+        @Override
+        public void onEndOfSpeech() {}
+
+        @Override
+        public void onEvent(int eventType, Bundle params) {}
+    }
+}

@@ -1,5 +1,5 @@
 // 퀵메모 안드로이드 앱 연결 — 앱(Capacitor) 안에서만 일하고, 웹(PWA)에서는 아무것도 하지 않는다.
-// 앱 쪽에는 QuickMemo(직접 만든 것: 위젯·공유·캘린더·링크 열기), LocalNotifications(알림), SpeechRecognition(받아쓰기)이 있다.
+// 앱 쪽에는 QuickMemo(직접 만든 것: 위젯·공유·캘린더·링크 열기·받아쓰기)와 LocalNotifications(알림)가 있다.
 
 const Cap = window.Capacitor;
 const isNative = Boolean(Cap && typeof Cap.isNativePlatform === "function" && Cap.isNativePlatform());
@@ -18,7 +18,7 @@ const FEATURES = {
   calendar: () => available("QuickMemo"),
   widget: () => available("QuickMemo"),
   remind: () => available("LocalNotifications"),
-  speech: () => available("SpeechRecognition"),
+  speech: () => available("QuickMemo"),
 };
 
 let speechState = null;
@@ -63,8 +63,16 @@ export const native = {
     let p = await ln.checkPermissions();
     if (p.display !== "granted") p = await ln.requestPermissions();
     if (p.display !== "granted") throw new Error("알림 권한이 꺼져 있어요. 휴대폰 설정 → 앱 → 퀵메모 → 알림을 켜 주세요.");
+    // 안드로이드 12+: 정확한 시각에 울리려면 '알람 및 리마인더' 허용이 따로 필요하다
+    let exact = true;
+    try {
+      const ex = await ln.checkExactNotificationSetting();
+      if (ex && ex.exact_alarm && ex.exact_alarm !== "granted") {
+        exact = window.confirm("정확한 시각에 알리려면 '알람 및 리마인더' 허용이 필요해요.\n설정 화면을 열까요?\n(취소하면 알림이 몇 분 늦을 수 있어요)");
+      }
+    } catch { /* 예전 안드로이드: 그냥 정확하게 */ }
     const id = Math.floor(at.getTime() / 1000) % 2147483647;
-    await ln.schedule({ notifications: [{ id, title, body: "퀵메모 알림", schedule: { at, allowWhileIdle: true }, extra: { memoId } }] });
+    await ln.schedule({ notifications: [{ id, title, body: "퀵메모 알림", schedule: { at, allowWhileIdle: true }, isExactNotification: exact, extra: { memoId } }] });
   },
 
   // 위젯에 보여 줄 메모 (고정 먼저, 최근 순)
@@ -74,44 +82,38 @@ export const native = {
     return qm.setWidgetData({ json: JSON.stringify(items) }).catch(() => {});
   },
 
-  // 받아쓰기: 휴대폰 음성 인식. 조용해지면 멈추므로, 멈추기 전까지 다시 켠다
+  // 받아쓰기: 휴대폰 음성 인식. 앱이 조용해져도 멈추기 전까지 계속 듣는다
   speech: {
     async prepare() {
-      const sr = plug("SpeechRecognition");
-      const a = await sr.available();
+      const qm = plug("QuickMemo");
+      const a = await qm.speechAvailable();
       if (!a || !a.available) throw new Error("이 휴대폰에서 음성 인식을 쓸 수 없어요. Google 앱이 켜져 있는지 확인해 주세요.");
-      let p = await sr.checkPermissions();
-      if (p.speechRecognition !== "granted") p = await sr.requestPermissions();
-      if (p.speechRecognition !== "granted") throw new Error("마이크 권한을 허용해 주세요. 휴대폰 설정 → 앱 → 퀵메모 → 권한");
+      let p = await qm.checkPermissions();
+      if (p.microphone !== "granted") p = await qm.requestPermissions({ permissions: ["microphone"] });
+      if (p.microphone !== "granted") throw new Error("마이크 권한을 허용해 주세요. 휴대폰 설정 → 앱 → 퀵메모 → 권한");
     },
+    // h: onPartial(글), onFinal(글), onError(알림말), onEnd()
     async run(h) {
-      const sr = plug("SpeechRecognition");
-      const opts = { language: "ko-KR", maxResults: 1, partialResults: true, popup: false };
-      let last = "";
-      const state = { on: true, handles: [] };
+      const qm = plug("QuickMemo");
+      const state = { on: true, handle: null };
       speechState = state;
       const finish = () => {
         if (!state.on) return;
         state.on = false;
-        for (const x of state.handles) { try { x.remove(); } catch { /* 이미 없음 */ } }
+        if (state.handle) { try { state.handle.remove(); } catch { /* 이미 없음 */ } }
         if (speechState === state) speechState = null;
         h.onEnd();
       };
-      state.handles.push(await sr.addListener("partialResults", (d) => {
-        last = ((d && d.matches) || [])[0] || "";
-        h.onPartial(last);
-      }));
-      state.handles.push(await sr.addListener("listeningState", async (d) => {
-        if (!d || d.status !== "stopped" || !state.on) return;
-        if (last) { h.onFinal(last); last = ""; }
-        if (h.shouldContinue()) { try { await sr.start(opts); return; } catch { /* 끝 */ } }
-        finish();
-      }));
-      try { await sr.start(opts); } catch (e) { finish(); throw e; }
+      state.handle = await qm.addListener("speech", (d) => {
+        if (!state.on || !d) return;
+        if (d.type === "partial") h.onPartial(d.text || "");
+        else if (d.type === "final") h.onFinal(d.text || "");
+        else if (d.type === "error") h.onError(d.text || "음성 인식이 멈췄어요.");
+        else if (d.type === "end") finish();
+      });
+      try { await qm.speechStart({ language: "ko-KR" }); } catch (e) { finish(); throw e; }
     },
-    async stop() {
-      try { await plug("SpeechRecognition").stop(); } catch { /* 이미 멈춤 */ }
-    },
+    stop() { plug("QuickMemo").speechStop().catch(() => {}); },
     get running() { return Boolean(speechState && speechState.on); },
   },
 };
