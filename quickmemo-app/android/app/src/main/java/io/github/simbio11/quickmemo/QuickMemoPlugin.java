@@ -299,14 +299,24 @@ public class QuickMemoPlugin extends Plugin {
             call.resolve(r);
             return;
         }
-        try (OutputStream os = getContext().getContentResolver().openOutputStream(data.getData(), "wt")) {
-            if (os == null) throw new IllegalStateException("no stream");
-            os.write(call.getString("text", "").getBytes(StandardCharsets.UTF_8));
+        byte[] bytes = call.getString("text", "").getBytes(StandardCharsets.UTF_8);
+        // "wt"(덮어쓰기)를 못 받는 저장소(구글 드라이브 등)가 있어서 "w"로 한 번 더
+        if (write(data.getData(), "wt", bytes) || write(data.getData(), "w", bytes)) {
             JSObject r = new JSObject();
             r.put("saved", true);
             call.resolve(r);
-        } catch (Exception e) {
+        } else {
             call.reject("파일을 저장하지 못했어요");
+        }
+    }
+
+    private boolean write(Uri uri, String mode, byte[] bytes) {
+        try (OutputStream os = getContext().getContentResolver().openOutputStream(uri, mode)) {
+            if (os == null) return false;
+            os.write(bytes);
+            return true;
+        } catch (Exception e) {
+            return false;
         }
     }
 
