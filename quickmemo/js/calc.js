@@ -94,6 +94,7 @@ function tokenize(s, vars) {
     if (c === "(" || c === ")") { toks.push({ t: c }); i++; continue; }
     if (c === "%") { toks.push({ t: "%" }); i++; continue; }
     if (c === "원" && toks.length && toks[toks.length - 1].t === "num") { toks[toks.length - 1].money = true; i++; continue; }
+    if (c === "의" && toks.length && toks[toks.length - 1].t === "num" && /^\s*[\d.]/.test(s.slice(i + 1))) { toks.push({ t: "op", v: "*" }); i++; continue; }
     return null; // 모르는 낱말이 있으면 계산식이 아니다
   }
   return toks;
@@ -118,7 +119,7 @@ function evaluate(toks) {
   }
   function factor() {
     let r = primary();
-    while (toks[p] && toks[p].t === "%") { p++; r = { v: r.v / 100, m: r.m }; }
+    while (toks[p] && toks[p].t === "%") { p++; r = { v: r.v / 100, m: r.m, pct: true }; }
     return r;
   }
   function term() {
@@ -128,7 +129,7 @@ function evaluate(toks) {
       ops++;
       const b = factor();
       if (op === "/" && b.v === 0) fail();
-      r = { v: op === "*" ? r.v * b.v : r.v / b.v, m: r.m || b.m };
+      r = { v: op === "*" ? r.v * b.v : r.v / b.v, m: r.m || b.m, pct: false };
     }
     return r;
   }
@@ -138,7 +139,8 @@ function evaluate(toks) {
       const op = toks[p++].v;
       ops++;
       const b = term();
-      r = { v: op === "+" ? r.v + b.v : r.v - b.v, m: r.m || b.m };
+      const bv = b.pct ? r.v * b.v : b.v;
+      r = { v: op === "+" ? r.v + bv : r.v - bv, m: r.m || b.m };
     }
     return r;
   }
@@ -153,6 +155,13 @@ function evaluate(toks) {
 }
 
 const TOTAL = /^(합계|총합|합)\s*:?$/;
+const WORDY = [
+  [/(\S)\s+(\d+(?:\.\d+)?\s*%)\s*(?:할인|세일|DC|디씨|off|빼면|싸게)\s*\??$/i, "$1 - $2"],
+  [/(\S)\s+(\d+(?:\.\d+)?\s*%)\s*(?:인상|증가|올리면|오르면|추가|up)\s*\??$/i, "$1 + $2"],
+  [/(\S)\s*(?:부가세|VAT)\s*(?:별도|제외|빼면|뺀|공급가)\s*\??$/i, "$1 / 1.1"],
+  [/(\S)\s*(?:부가세|VAT)\s*(?:포함|붙이면|더하면|합계)?\s*\??$/i, "$1 * 1.1"],
+  [/(\S)\s*(?:을|를)?\s+(?:n빵|N빵|엔빵|더치\s*페이)?\s*(\d+)\s*(?:명|사람|인)(?:이서|이|으로|이면|씩)?\s*(?:나누면|나눠|나누기|n빵|N빵|엔빵|더치\s*페이|1인당|인당|각자)?\s*\??$/, "$1 / $2", "1인 "],
+];
 const NAME = /^[가-힣A-Za-z_][가-힣A-Za-z_0-9 ]*$/;
 
 // 한 줄 분석. vars(변수)와 run(합계용 금액 목록)을 고친다.
@@ -167,10 +176,15 @@ export function analyzeLine(raw, vars = {}, run = [], ranges = []) {
 
   // 이미 붙은 "= 값"
   let exprText = body, shown = null;
-  const tr = /^(.*?)\s*=\s*(-?[\d,]+(?:\.\d+)?)\s*(원)?$/.exec(body);
+  const tr = /^(.*?)\s*=\s*(?:1인\s*)?(-?[\d,]+(?:\.\d+)?)\s*(원)?$/.exec(body);
   if (tr && tr[1].trim()) {
     exprText = tr[1].trim();
     shown = parseFloat(tr[2].replace(/,/g, ""));
+  }
+  // 말로 쓴 계산을 식으로: "39000원 20% 할인", "100만 부가세 포함", "12만원 4명이서"
+  let prefix = "";
+  for (const [re, to, pre] of WORDY) {
+    if (re.test(exprText)) { exprText = exprText.replace(re, to); prefix = pre || ""; break; }
   }
   // "이름 = 식"
   let name = null;
@@ -218,13 +232,14 @@ export function analyzeLine(raw, vars = {}, run = [], ranges = []) {
     run.push({ value: ev.value, money: ev.money });
     return { kind: "amount", value: ev.value, money: ev.money };
   }
-  const text = formatResult(ev.value, ev.money);
-  if (!text) return none;
+  const plain = formatResult(ev.value, ev.money);
+  if (!plain) return none;
+  const text = prefix + plain;
   const out = { kind: "calc", text, value: ev.value, money: ev.money, total: isTotal };
   if (shown != null) {
     const want = ev.money ? Math.round(ev.value) : Math.round(ev.value * 100) / 100;
     if (Math.abs(want - shown) < 1e-9) return { ...out, kind: "ok" };
-    const old = /=\s*-?[\d,]+(?:\.\d+)?\s*(?:원)?\s*$/.exec(raw);
+    const old = /=\s*(?:1인\s*)?-?[\d,]+(?:\.\d+)?\s*(?:원)?\s*$/.exec(raw);
     return { ...out, kind: "stale", replaceFrom: old ? old.index : raw.length, replaceTo: raw.length };
   }
   return { ...out, insertAt: raw.replace(/\s+$/, "").length };

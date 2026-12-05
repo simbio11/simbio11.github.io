@@ -76,6 +76,15 @@ button:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-
 .mirror .ghost { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); white-space: nowrap; color: var(--ghost); font-variant-numeric: tabular-nums; }
 .mirror .ghost.warn { color: var(--warn); }
 .mirror .ghost.cut { overflow: hidden; text-overflow: ellipsis; }
+.mirror .link { font: inherit; color: transparent; cursor: default; text-decoration: underline dotted var(--accent); text-decoration-thickness: 1.5px; text-underline-offset: 5px; }
+.mirror .mlink { text-decoration: underline solid var(--accent); text-decoration-thickness: 1.5px; text-underline-offset: 5px; }
+.mirror .tag { background: var(--soft); border-radius: 6px; box-shadow: 0 0 0 2px var(--soft); }
+.mirror .done { text-decoration: line-through var(--ghost); text-decoration-thickness: 2px; }
+.mirror .ai { background: var(--soft); border-radius: 6px; box-shadow: 0 0 0 3px var(--soft); }
+.ask-q { font-weight: 500; overflow-wrap: anywhere; }
+pre.src.answer { font-family: var(--font); font-size: 0.95rem; line-height: 1.65; }
+.feature-list { margin: 0; padding-left: 1.1em; display: grid; gap: 4px; font-size: 0.9rem; }
+.feature-list code { font-family: var(--mono); font-size: 0.82rem; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 0 5px; }
 
 .listen { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(64px + env(safe-area-inset-bottom, 0px)); width: min(600px, calc(100% - 28px)); display: flex; align-items: center; gap: 10px; background: var(--surface); border: 1px solid var(--rec); border-radius: 14px; padding: 10px 12px; z-index: 15; box-shadow: 0 0 0 4px var(--rec-ring); }
 .listen .dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--rec); }
@@ -188,7 +197,7 @@ audio { width: 100%; }
     </div>
     <div class="try" id="try" hidden>
       <span class="hint">처음이면 예시를 넣어 보세요. 회색 결과와 날짜 밑줄, 키보드 위 제안을 볼 수 있어요.</span>
-      <button class="btn small" id="try-example">예시 넣어 보기</button>
+      <div class="row"><button class="btn small" id="try-example">예시 넣어 보기</button><button class="btn small" id="try-features2">기능 둘러보기</button></div>
     </div>
     <div class="msg" id="memo-msg" aria-live="polite"></div>
   </section>
@@ -196,6 +205,7 @@ audio { width: 100%; }
   <!-- 목록 -->
   <section class="view" id="view-list" hidden>
     <input type="search" id="search" placeholder="메모 검색" aria-label="메모 검색">
+    <div class="chips" id="tags" role="group" aria-label="태그로 거르기" hidden></div>
     <div class="list" id="list"></div>
     <div class="empty" id="list-empty">아직 메모가 없어요.</div>
     <p class="hint">메모는 이 휴대폰의 이 브라우저에만 있어요. 설정 → 저장에서 백업하거나 폴더에 함께 저장할 수 있어요.</p>
@@ -203,6 +213,21 @@ audio { width: 100%; }
 
   <!-- 설정 -->
   <section class="view" id="view-set" hidden>
+    <div class="panel">
+      <h2>이렇게 써 보세요</h2>
+      <ul class="feature-list">
+        <li>계산: <code>40 + 30</code> <code>320만 - 82.5만</code> <code>39000원 20% 할인</code> <code>회식 12만원 4명이서</code> <code>견적 100만 부가세 포함</code></li>
+        <li>변수와 합계: <code>월세 65만</code> 줄 아래에 <code>월세 × 12</code>, 금액 줄들 아래 <code>합계</code></li>
+        <li>날짜: <code>다음주 화요일 3시 치과</code> <code>내일 9시부터 6시까지</code> <code>크리스마스까지 며칠?</code> <code>3월 1일부터 100일</code></li>
+        <li>단위·환율: <code>30평은 몇 ㎡</code> <code>65인치 cm</code> <code>70°F 섭씨</code> <code>호텔 120달러 얼마</code> <code>10만원 엔화로</code></li>
+        <li>시간: <code>1시간 30분 + 45분</code> <code>시급 10030원 × 8시간</code>, 나이: <code>1990년생</code></li>
+        <li>할 일: <code>- [ ] 우유</code> (엔터로 다음 칸, 제안 줄에서 완료), 뽑기: <code>김밥, 라면, 돈까스 중 하나</code> <code>주사위</code></li>
+        <li>바로 걸기·찾기: 전화번호, 메일, 링크, 주소, 계좌번호를 알아봐요.</li>
+        <li><code>/</code>로 빠른 입력 (<code>/오늘</code> <code>/할일</code> <code>/표</code> <code>/가계부</code>), <code>#태그</code>, <code>[[메모 제목]]</code>으로 다른 메모 잇기</li>
+        <li><code>@</code>로 AI에게: <code>@요약</code> <code>@할일</code> <code>@일정</code> <code>@번역 일본어</code> <code>@맞춤법</code> 또는 <code>@아무 질문</code></li>
+      </ul>
+      <div class="row"><button class="btn small" id="try-features">기능 둘러보기 메모 만들기</button></div>
+    </div>
     <div class="panel">
       <h2>AI 연결</h2>
       <p class="hint">AI 정리와 녹음 받아쓰기에 쓸 회사의 API 키를 넣어요. [모델 불러오기]를 누르면 그 회사의 지금 모델 목록을 최신순으로 받아 와요. 키는 이 휴대폰의 이 브라우저에만 저장돼요.</p>
@@ -233,6 +258,14 @@ audio { width: 100%; }
         <input type="text" class="mono" id="stt-model" list="dl-stt" autocomplete="off" spellcheck="false" aria-label="받아쓰기 모델">
         <datalist id="dl-stt"></datalist>
       </div>
+    </div>
+    <div class="panel">
+      <h2>지도와 환율</h2>
+      <div class="pick">
+        <span class="label">주소를 열 지도</span>
+        <select id="map-app" aria-label="주소를 열 지도"><option value="naver">네이버 지도</option><option value="kakao">카카오맵</option><option value="google">구글 지도</option></select>
+      </div>
+      <p class="hint" id="fx-state"></p>
     </div>
     <div class="panel">
       <h2>날짜와 시간</h2>
@@ -281,9 +314,10 @@ audio { width: 100%; }
   <span class="handle" aria-hidden="true"></span>
   <h2 id="cal-h">일정 추가</h2>
   <div class="pick"><label class="label" for="cal-title">제목</label><input type="text" id="cal-title"></div>
+  <div class="pick"><label class="label" for="cal-date">날짜</label><input type="date" id="cal-date"></div>
   <div class="two">
-    <div class="pick"><label class="label" for="cal-date">날짜</label><input type="date" id="cal-date"></div>
-    <div class="pick"><label class="label" for="cal-time">시간 (비우면 종일)</label><input type="time" id="cal-time"></div>
+    <div class="pick"><label class="label" for="cal-time">시작 (비우면 종일)</label><input type="time" id="cal-time"></div>
+    <div class="pick"><label class="label" for="cal-end">끝 (비우면 1시간)</label><input type="time" id="cal-end"></div>
   </div>
   <p class="hint">구글 캘린더가 내용이 채워진 채로 열려요. 거기서 [저장]을 누르면 끝나요.</p>
   <div class="row">
@@ -291,6 +325,27 @@ audio { width: 100%; }
     <span class="grow"></span>
     <button class="btn" id="cal-tag">메모에만 붙이기</button>
     <button class="btn primary" id="cal-go">구글 캘린더에 추가</button>
+  </div>
+</div>
+
+<div class="sheet" id="ask-sheet" role="dialog" aria-labelledby="ask-h" hidden>
+  <span class="handle" aria-hidden="true"></span>
+  <h2 id="ask-h">AI에게</h2>
+  <div class="ask-q" id="ask-q"></div>
+  <div class="hint" id="ask-using"></div>
+  <div class="msg" id="ask-msg" aria-live="polite"></div>
+  <pre class="src answer" id="ask-result" hidden></pre>
+  <div class="row" id="ask-done" hidden>
+    <button class="btn" id="ask-copy">복사</button>
+    <button class="btn" id="ask-replace">@줄 대신 넣기</button>
+    <span class="grow"></span>
+    <button class="btn primary" id="ask-insert">아래에 넣기</button>
+  </div>
+  <div class="row">
+    <button class="btn" id="ask-close">닫기</button>
+    <span class="grow"></span>
+    <button class="btn" id="ask-stop" hidden>멈추기</button>
+    <button class="btn" id="ask-retry" hidden>다시 묻기</button>
   </div>
 </div>
 

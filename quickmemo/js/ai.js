@@ -74,7 +74,8 @@ export async function fetchModels(pid, cfg) {
   };
 }
 
-export async function complete(pid, cfg, model, prompt, signal) {
+// json: 정리 양식처럼 JSON으로 받을 때 true, @명령처럼 글로 받을 때 false
+export async function complete(pid, cfg, model, prompt, signal, { json = true } = {}) {
   const p = PROVIDERS[pid], label = p.label;
   if (p.kind === "anthropic") {
     const fallback = FALLBACK_MODELS.test(model);
@@ -86,7 +87,7 @@ export async function complete(pid, cfg, model, prompt, signal) {
     return (j.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
   }
   if (p.kind === "gemini") {
-    const body = { contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json" } };
+    const body = { contents: [{ role: "user", parts: [{ text: prompt }] }], ...(json ? { generationConfig: { responseMimeType: "application/json" } } : {}) };
     const j = await (await call(`${cfg.base}/models/${encodeURIComponent(model)}:generateContent`, {
       method: "POST", headers: { "x-goog-api-key": cfg.key, "content-type": "application/json" }, body: JSON.stringify(body), signal,
     }, label)).json();
@@ -99,7 +100,8 @@ export async function complete(pid, cfg, model, prompt, signal) {
     body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }], ...(json ? { response_format: { type: "json_object" } } : {}) }),
   }, label);
   let res;
-  try { res = await send(true); } catch (e) {
+  if (!json) res = await send(false);
+  else try { res = await send(true); } catch (e) {
     if (e.code === "http400" && /response_format|json/i.test(e.message)) res = await send(false); // JSON 모드를 모르는 모델
     else throw e;
   }
@@ -252,5 +254,32 @@ export function buildPrompt(tpl, text) {
     "",
     "[메모]",
     '"""', text, '"""',
+  ].join("\n");
+}
+
+// ---- @명령: 메모 안에서 AI에게 시키기
+const DOW_FULL = ["일요일", "월요일", "화요일", "수요일", "목요일", "금요일", "토요일"];
+export function nowText(d) {
+  return `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일 ${DOW_FULL[d.getDay()]} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+// ai: parseAiLine 결과, memo: @줄을 뺀 메모
+export function buildAskPrompt(ai, memo, now) {
+  const ask = ai.preset ? ai.preset.ask.replace("{arg}", ai.arg || ai.preset.arg || "").trim() : ai.text;
+  const m = String(memo || "").trim();
+  return [
+    "너는 메모 앱 '퀵메모' 안의 비서다. 사용자가 메모를 쓰다가 '@'로 시킨 일을 한다.",
+    `지금: ${nowText(now)} (한국 시간)`,
+    "",
+    "규칙",
+    "- 결과만 쓴다. 인사, '물론이죠' 같은 말, 요청을 되풀이하는 말, 끝인사는 쓰지 않는다.",
+    "- 메모에 바로 붙여 넣을 수 있게 짧고 깔끔하게 쓴다. 굵게(**), 제목(#) 같은 꾸밈은 쓰지 않고, 목록은 '- '로 쓴다.",
+    "- 따로 말이 없으면 한국어로 답한다.",
+    "- 모르는 사실은 지어내지 않는다. 오늘 날씨, 시세처럼 지금 알 수 없는 정보는 알 수 없다고 짧게 말한다.",
+    "",
+    "[메모]",
+    '"""', m ? m.slice(0, 16000) : "(빈 메모)", '"""',
+    "",
+    "[요청]",
+    ask,
   ].join("\n");
 }

@@ -1,12 +1,14 @@
 // 퀵메모 화면 — 메모장, 목록, 설정. 엔진(계산·날짜·단어·AI·저장)을 화면에 잇는다.
 import { analyzeMemo, applyToLine } from "./calc.js";
-import { findDates, dateLabel, dateTag, eventTitle, googleCalendarUrl } from "./dates.js";
+import { findDates, dateLabel, dateTag, dateGhost, eventTitle, googleCalendarUrl } from "./dates.js";
+import { detectLine, parseAiLine, AI_PRESETS, slashMatches, tagsOf, todoCount, continueList } from "./smart.js";
 import { buildVocab, suggest, currentWord } from "./words.js";
 import {
   PROVIDERS, PIDS, shortLabel, fetchModels, complete, parseJsonLoose, transcribe,
-  TEMPLATES, stamp, toFrontmatter, safeTitle, coerce, organizedNote, buildPrompt,
+  TEMPLATES, stamp, toFrontmatter, safeTitle, coerce, organizedNote, buildPrompt, buildAskPrompt,
 } from "./ai.js";
 import { memos, audio, kv } from "./store.js";
+import { native } from "./native.js";
 
 const $ = (s) => document.querySelector(s);
 const pad = (n) => String(n).padStart(2, "0");
@@ -61,7 +63,9 @@ const ta = $("#memo"), mirror = $("#mirror");
 let all = []; // 저장된 메모들
 let cur = null; // 지금 연 메모
 let baseVocab = new Map(); // 지금 메모를 뺀 나머지 메모의 단어
-let lines = [], calcRes = [], dateRes = [], tagRes = [], fmEnd = 0;
+let lines = [], calcRes = [], dateRes = [], tagRes = [], smartRes = [], fmEnd = 0;
+const NO_SMART = { marks: [], ghost: null, chips: [], claims: [], ai: null };
+const overlaps = (a, b, claims) => claims.some(([x, y]) => a < y && b > x);
 
 const newId = () => `m-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 function blankMemo() { const now = Date.now(); return { id: newId(), body: "", createdAt: now, updatedAt: now, pinned: false, audioIds: [] }; }
@@ -100,13 +104,18 @@ function analyze() {
   if (lines[0] === "---") { const k = lines.indexOf("---", 1); if (k > 0) fmEnd = k + 1; }
   const now = new Date();
   const opts = { weekStart: Number(S.weekStart), pmGuess: Boolean(S.pmGuess) };
-  dateRes = lines.map((l, i) => (i < fmEnd ? [] : findDates(l, now, opts)));
-  tagRes = lines.map((l, i) => (i < fmEnd ? [] : [...l.matchAll(TAG_RE)].map((m) => ({ index: m.index, length: m[0].length, m: +m[1], d: +m[2] }))));
+  // 단위·환율·시간 계산·연락처·@AI 등 → 그 자리는 날짜·계산이 건드리지 않는다
+  const ctx = { now, rates: fx && fx.rates, ratesDate: fx && fx.date, mapApp: S.mapApp || "naver", pick };
+  smartRes = lines.map((l, i) => (i < fmEnd ? NO_SMART : detectLine(l, ctx)));
+  dateRes = lines.map((l, i) => (i < fmEnd || smartRes[i].ai ? [] : findDates(l, now, opts).filter((r) => !overlaps(r.index, r.index + r.length, smartRes[i].claims))));
+  tagRes = lines.map((l, i) => (i < fmEnd || smartRes[i].ai ? [] : [...l.matchAll(TAG_RE)].map((m) => ({ index: m.index, length: m[0].length, m: +m[1], d: +m[2] }))));
   const ranges = lines.map((l, i) => (i < fmEnd ? [[0, l.length]] : [
     ...dateRes[i].map((r) => [r.index, r.index + r.length]),
     ...tagRes[i].map((t) => [t.index, t.index + t.length]),
+    ...smartRes[i].claims,
   ]));
   calcRes = analyzeMemo(text, ranges);
+  if (smartRes.some((r) => r.needRates || (r.usedFx && fxStale()))) refreshRates();
   renderMirror();
   renderSuggest();
 }
@@ -128,6 +137,7 @@ function effective(i, r) {
   }
   if (!best) return r;
   const out = { ...r, date: best, past: best < new Date() };
+  if (r.until) out.until = new Date(best.getTime() + (r.until - r.date));
   if (r.end) out.end = new Date(best.getFullYear(), best.getMonth(), best.getDate() + Math.round((r.end - r.date) / 864e5));
   return out;
 }
@@ -137,7 +147,9 @@ function ghostFor(i) {
   const c = calcRes[i] || { kind: "none" };
   if (c.kind === "calc") parts.push(`= ${c.text}`);
   if (c.kind === "stale") { parts.push(`→ = ${c.text}`); warn = true; }
-  for (const r of dateRes[i]) if (!tagAfter(i, r)) parts.push(`→ ${dateLabel(r)}${r.past ? " · 지난 날짜" : ""}`);
+  const sm = smartRes[i];
+  if (sm && sm.ghost) { parts.push(sm.ghost); if (sm.warn) warn = true; }
+  for (const r of dateRes[i]) if (!tagAfter(i, r)) parts.push(`→ ${dateGhost(r)}`);
   return parts.length ? { text: parts.join("   "), warn } : null;
 }
 // 거울: 글자는 투명, 날짜 밑줄과 줄 끝 회색 결과만 보인다
@@ -148,6 +160,7 @@ function renderMirror() {
     const marks = dateRes[i].map((r) => [r.index, r.index + r.length, "dt"]);
     const c = calcRes[i];
     if (c && c.kind === "stale") marks.push([c.replaceFrom, c.replaceTo, "stale"]);
+    for (const m of (smartRes[i] || NO_SMART).marks) if (m[1] > m[0]) marks.push(m);
     marks.sort((a, b) => a[0] - b[0]);
     let pos = 0;
     for (const [a, b, cls] of marks) {
@@ -207,25 +220,135 @@ function renderSuggest() {
   const bar = $("#suggest");
   chipActions = [];
   if (document.activeElement !== ta || isListening() || sheetOpen || $("#view-memo").hidden) { bar.hidden = true; return; }
-  const text = ta.value, caret = ta.selectionStart;
-  const i = lineAt(caret);
+  const text = ta.value, caret = ta.selectionStart, collapsed = ta.selectionStart === ta.selectionEnd;
+  const i = lineAt(caret), ls = lineStart(i), line = lines[i] || "";
+  const before = text.slice(ls, caret);
+  const sm = smartRes[i] || NO_SMART;
   const chips = [];
+  let completing = false, m;
+  // 0) 쓰는 중인 특수 입력: @명령, /빠른 입력, #태그, [[메모 링크
+  if (collapsed && (m = /^\s*@([가-힣A-Za-z]*)$/.exec(before)) && caret === ls + line.length) {
+    completing = true;
+    if (m[1] && sm.ai && sm.ai.text) chips.push(chip(`AI에게 보내기 · ${askWho()}`, "primary", () => runAsk(i)));
+    for (const p of AI_PRESETS.filter((x) => x.key.startsWith(m[1]))) {
+      chips.push(chip(`@${p.key} · ${p.desc}`, "", () => {
+        replaceRange(ls, ls + line.length, `@${p.key}${p.arg ? " " + p.arg : ""}`);
+        runAsk(lineAt(ta.selectionStart));
+      }));
+    }
+  } else if (collapsed && (m = /(?:^|\s)\/([가-힣A-Za-z]*)$/.exec(before))) {
+    completing = true;
+    const start = caret - m[1].length - 1;
+    for (const c of slashMatches(m[1])) chips.push(chip(`/${c.key} · ${c.desc}`, "", () => replaceRange(start, caret, c.make(new Date()))));
+  } else if (collapsed && (m = /(?:^|\s)#([가-힣ㄱ-ㅣA-Za-z0-9_]*)$/.exec(before))) {
+    completing = true;
+    const start = caret - m[1].length;
+    for (const t of tagSuggest(m[1])) chips.push(chip(`#${t}`, "word", () => replaceRange(start, caret, `${t} `)));
+  } else if (collapsed && (m = /\[\[([^\]\n]*)$/.exec(before))) {
+    completing = true;
+    const start = caret - m[1].length - 2;
+    const close = text.slice(caret).startsWith("]]") ? 2 : 0;
+    for (const t of linkSuggest(m[1])) chips.push(chip(t, "word", () => replaceRange(start, caret + close, `[[${t}]]`)));
+  }
   // 1) 쓰던 단어의 후보
-  const w = ta.selectionStart === ta.selectionEnd ? currentWord(text, caret) : null;
-  if (w) for (const s of suggest(w.word, vocabFor(text, w), { hidden: new Set(S.hidden) })) chips.push(chip(s, "word", () => replaceRange(w.start, w.end, s)));
-  // 2) 이 줄의 계산
+  if (!completing) {
+    const w = collapsed ? currentWord(text, caret) : null;
+    if (w) for (const x of suggest(w.word, vocabFor(text, w), { hidden: new Set(S.hidden) })) chips.push(chip(x, "word", () => replaceRange(w.start, w.end, x)));
+  }
+  // 2) @AI 줄
+  if (!completing && sm.ai && sm.ai.text) chips.push(chip(`AI에게 보내기 · ${askWho()}`, "primary", () => runAsk(i)));
+  // 3) 이 줄의 계산
   const c = calcRes[i];
   if (c && c.kind === "calc") chips.push(chip(`= ${c.text} 적용`, "primary", () => applyCalc(i)));
   if (c && c.kind === "stale") chips.push(chip(`다시 계산 → ${c.text}`, "primary", () => applyCalc(i)));
   const pending = calcRes.filter((r) => r.kind === "calc" || r.kind === "stale").length;
   if (pending > 1) chips.push(chip(`계산 모두 적용 (${pending})`, "", applyAllCalc));
-  // 3) 이 줄의 날짜
+  // 4) 단위·환율·시간·할 일·연락처·뽑기·링크
+  for (const x of sm.chips) chips.push(chip(x.label, x.primary ? "primary" : "", () => runAct(i, x.act)));
+  // 5) 이 줄의 날짜
   for (const r of dateRes[i] || []) {
     if (!tagAfter(i, r)) chips.push(chip(`${dateTag(r)} 붙이기`, "", () => addTag(i, r)));
     chips.push(chip(`캘린더 · ${dateLabel(effective(i, r))}`, "", () => openCal(i, r)));
+    if (native.has("remind")) chips.push(chip("⏰ 알림", "", () => remindAt(i, r)));
   }
   bar.replaceChildren(...chips);
   bar.hidden = !chips.length;
+}
+// 태그 후보: 모든 메모의 #태그를 많이 쓴 순서로
+function tagSuggest(prefix) {
+  const v = new Map();
+  for (const m of [...all.filter((x) => x.id !== cur.id), { body: ta.value, updatedAt: Date.now() }]) {
+    for (const t of tagsOf(m.body)) { const y = v.get(t) || { count: 0, last: 0 }; y.count++; y.last = Math.max(y.last, m.updatedAt || 0); v.set(t, y); }
+  }
+  if (!prefix) return [...v].sort((a, b) => b[1].count - a[1].count).slice(0, 6).map(([t]) => t);
+  return suggest(prefix, v, { limit: 6 });
+}
+function linkSuggest(q) {
+  const k = q.trim().toLowerCase();
+  return all.filter((m) => m.id !== cur.id && m.body.trim()).sort((a, b) => b.updatedAt - a.updatedAt)
+    .map((m) => titleOf(m.body)).filter((t, idx, arr) => arr.indexOf(t) === idx && (!k || t.toLowerCase().includes(k))).slice(0, 6);
+}
+// 제안 칩이 하는 일
+function runAct(i, act) {
+  const ls = lineStart(i), line = lines[i] || "";
+  if (act.type === "append") { const end = ls + line.replace(/\s+$/, "").length; replaceRange(end, ls + line.length, act.text); }
+  else if (act.type === "insert") replaceRange(ls + act.at, ls + act.at, act.text);
+  else if (act.type === "replace") replaceRange(ls + act.from, ls + act.to, act.text);
+  else if (act.type === "open") openUrl(act.url);
+  else if (act.type === "copy") copyText(act.text);
+  else if (act.type === "memo") openLinked(act.title);
+  else if (act.type === "reroll") { for (const k of [...rolls.keys()]) if (k.startsWith(act.key + "#")) rolls.delete(k); analyze(); }
+}
+function openUrl(url) {
+  if (native.has("open")) { native.open(url); return; }
+  if (/^(tel|sms|mailto):/.test(url)) { location.href = url; return; }
+  window.open(url, "_blank", "noopener");
+}
+async function copyText(text, done = "복사했어요") {
+  try { await navigator.clipboard.writeText(text); toast(done); } catch { toast("복사하지 못했어요"); }
+}
+function openLinked(title) {
+  const t = title.toLowerCase();
+  const m = all.find((x) => titleOf(x.body) === title) || all.find((x) => titleOf(x.body).toLowerCase() === t);
+  if (m) { openMemo(m); return; }
+  toast(`'${title}' 메모가 없어요`, { label: "새로 만들기", run: () => { flushSave(); showMemo(blankMemo()); setText(`${title}\n`); } });
+}
+// 뽑기 결과는 같은 줄이면 그대로 둔다([다시 뽑기]로만 바뀜)
+const rolls = new Map();
+function pick(key, n, count) {
+  const k = `${key}#${n}#${count}`;
+  if (!rolls.has(k)) rolls.set(k, Array.from({ length: count }, () => Math.floor(Math.random() * n)));
+  return rolls.get(k);
+}
+
+// ---- 환율: 하루에 한두 번 받아 이 브라우저에 둔다 (출처: ExchangeRate-API, 안 되면 Frankfurter)
+const FX_KEY = "quickmemo.fx";
+let fx = (() => { try { return JSON.parse(lsGet(FX_KEY) || "null"); } catch { return null; } })();
+let fxBusy = false, fxFailAt = 0;
+const fxStale = () => !fx || Date.now() - fx.at > 12 * 3600e3;
+const FX_SOURCES = [
+  { url: "https://open.er-api.com/v6/latest/USD", read: (j) => j && j.result === "success" && j.rates },
+  { url: "https://api.frankfurter.dev/v1/latest?base=USD", read: (j) => j && j.rates && { USD: 1, ...j.rates } },
+];
+async function refreshRates() {
+  if (fxBusy || !fxStale() || Date.now() - fxFailAt < 5 * 60e3 || !navigator.onLine) return;
+  fxBusy = true;
+  try {
+    for (const src of FX_SOURCES) {
+      try {
+        const res = await fetch(src.url);
+        if (!res.ok) continue;
+        const rates = src.read(await res.json());
+        if (!rates || !rates.KRW) continue;
+        const d = new Date();
+        fx = { rates, at: Date.now(), date: `${pad(d.getMonth() + 1)}.${pad(d.getDate())}` };
+        lsSet(FX_KEY, JSON.stringify(fx));
+        analyze();
+        return;
+      } catch { /* 다음 출처 */ }
+    }
+    fxFailAt = Date.now();
+  } finally { fxBusy = false; }
 }
 let suggestQueued = false;
 function queueSuggest() { if (suggestQueued) return; suggestQueued = true; requestAnimationFrame(() => { suggestQueued = false; renderSuggest(); }); }
@@ -279,6 +402,7 @@ function onInput() {
   cur.updatedAt = Date.now();
   analyze();
   scheduleSave();
+  renderMeta();
   if (cur.body.trim()) $("#try").hidden = true;
 }
 ta.addEventListener("input", onInput);
@@ -287,6 +411,19 @@ ta.addEventListener("blur", () => setTimeout(renderSuggest, 0));
 document.addEventListener("selectionchange", () => { if (document.activeElement === ta) queueSuggest(); });
 ta.addEventListener("click", queueSuggest);
 ta.addEventListener("keyup", (e) => { if (e.key.startsWith("Arrow") || e.key === "Home" || e.key === "End") queueSuggest(); });
+// 엔터: 할 일·글머리표·번호 목록을 다음 줄에 이어 준다(빈 항목에서 엔터면 목록 끝)
+// 목록·할 일 줄 끝에서 엔터: 줄바꿈이 들어간 바로 뒤에 다음 칸 기호를 붙인다 (빈 칸에서 엔터면 목록을 끝낸다)
+ta.addEventListener("input", (e) => {
+  if (e.inputType !== "insertLineBreak" && e.inputType !== "insertParagraph") return;
+  const v = ta.value, c = ta.selectionStart;
+  if (c !== ta.selectionEnd || v[c - 1] !== "\n") return;
+  if (c < v.length && v[c] !== "\n") return; // 줄 가운데서 나눈 경우는 그대로
+  const ps = v.lastIndexOf("\n", c - 2) + 1;
+  const cont = continueList(v.slice(ps, c - 1));
+  if (cont == null) return;
+  if (cont) replaceRange(c, c, cont);
+  else replaceRange(ps, c, "");
+});
 // 컴퓨터에서: Tab으로 첫 제안을 받는다
 ta.addEventListener("keydown", (e) => {
   if (e.key === "Tab" && !e.shiftKey && !e.isComposing && chipActions.length && !$("#suggest").hidden) { e.preventDefault(); chipActions[0](); }
@@ -305,6 +442,9 @@ function renderMeta() {
   else if (isSaved(cur)) parts.push(`저장됨 · ${whenText(cur.updatedAt)}`);
   else parts.push("새 메모");
   if (cur.pinned) parts.push("고정");
+  if (cur.body) parts.push(`${cur.body.length.toLocaleString("en-US")}자`);
+  const [td, ta2] = todoCount(cur.body);
+  if (ta2) parts.push(`할 일 ${td}/${ta2}`);
   if (cur.audioIds && cur.audioIds.length) parts.push(`녹음 ${cur.audioIds.length}`);
   m.textContent = parts.join(" · ");
 }
@@ -329,10 +469,11 @@ async function saveMemo(m) {
   const idx = all.findIndex((x) => x.id === m.id);
   if (!m.body.trim() && !(m.audioIds && m.audioIds.length)) {
     // 비운 메모는 지운다
-    if (idx >= 0) { all.splice(idx, 1); await memos.del(m.id); queueFile(() => removeFile(m)); }
+    if (idx >= 0) { all.splice(idx, 1); pushWidget(); await memos.del(m.id); queueFile(() => removeFile(m)); }
     return;
   }
   if (idx >= 0) all[idx] = m; else all.push(m);
+  pushWidget();
   await memos.put(m);
   queueFile(() => writeFile(m));
 }
@@ -418,6 +559,36 @@ $("#try-example").addEventListener("click", () => {
   queueSuggest();
 });
 
+const FEATURES = [
+  "퀵메모 기능 둘러보기 #예시",
+  "회식 12만원 4명이서",
+  "39000원 20% 할인",
+  "견적 100만 부가세 포함",
+  "30평은 몇 ㎡",
+  "호텔 120달러 얼마",
+  "1시간 30분 + 45분",
+  "크리스마스까지 며칠?",
+  "내일 9시부터 6시까지 워크숍",
+  "1990년생",
+  "점심: 김밥, 라면, 돈까스 중 하나",
+  "- [ ] 여권 챙기기",
+  "- [x] 항공권 예약",
+  "고객센터 1588-1234",
+  "@할일",
+].join("\n");
+function tryFeatures() {
+  flushSave();
+  showMemo(blankMemo());
+  selectTab("memo");
+  ta.focus();
+  setText(FEATURES);
+  const at = FEATURES.indexOf("\n");
+  ta.setSelectionRange(at, at);
+  toast("줄마다 커서를 두면 키보드 위에 제안이 떠요");
+}
+$("#try-features").addEventListener("click", tryFeatures);
+$("#try-features2").addEventListener("click", tryFeatures);
+
 // ======================= 탭
 const TABS = ["memo", "list", "set"];
 function selectTab(which) {
@@ -438,6 +609,7 @@ for (const t of TABS) $(`#tab-${t}`).addEventListener("click", () => selectTab(t
 function deleteWithUndo(m) {
   const copy = { ...m };
   all = all.filter((x) => x.id !== m.id);
+  pushWidget();
   memos.del(m.id).catch(() => {});
   queueFile(() => removeFile(m));
   if (cur && cur.id === m.id) { dirty = false; clearTimeout(saveTimer); showMemo(blankMemo()); }
@@ -455,14 +627,31 @@ function deleteWithUndo(m) {
 }
 async function togglePin(m) {
   m.pinned = !m.pinned;
+  pushWidget();
   if (isSaved(m)) await memos.put(m);
   renderMeta();
+}
+let listTag = null;
+function renderTagFilter(have) {
+  const counts = new Map();
+  for (const m of have) for (const t of tagsOf(m.body)) counts.set(t, (counts.get(t) || 0) + 1);
+  if (listTag && !counts.has(listTag)) listTag = null;
+  const box = $("#tags");
+  box.replaceChildren(...[...counts].sort((a, b) => b[1] - a[1]).slice(0, 24).map(([t, n]) => {
+    const b = el("button", "chip", `#${t} ${n}`);
+    b.type = "button";
+    b.setAttribute("aria-pressed", String(t === listTag));
+    b.addEventListener("click", () => { listTag = listTag === t ? null : t; renderList(); });
+    return b;
+  }));
+  box.hidden = !counts.size;
 }
 function renderList() {
   const q = $("#search").value.trim().toLowerCase();
   const terms = q.split(/\s+/).filter(Boolean);
   const have = all.filter((m) => m.body.trim() || (m.audioIds && m.audioIds.length));
-  const items = have.filter((m) => terms.every((t) => m.body.toLowerCase().includes(t)))
+  renderTagFilter(have);
+  const items = have.filter((m) => terms.every((t) => m.body.toLowerCase().includes(t)) && (!listTag || tagsOf(m.body).includes(listTag)))
     .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || b.updatedAt - a.updatedAt);
   const box = $("#list");
   box.replaceChildren();
@@ -473,7 +662,8 @@ function renderList() {
     open.append(el("span", "t", titleOf(m.body)));
     const pv = previewOf(m.body);
     if (pv) open.append(el("span", "p", pv));
-    open.append(el("span", "m", [whenText(m.updatedAt), `${m.body.length}자`, m.pinned ? "고정" : "", m.audioIds && m.audioIds.length ? "녹음" : ""].filter(Boolean).join(" · ")));
+    const [d1, a1] = todoCount(m.body);
+    open.append(el("span", "m", [whenText(m.updatedAt), `${m.body.length}자`, a1 ? `할 일 ${d1}/${a1}` : "", m.pinned ? "고정" : "", m.audioIds && m.audioIds.length ? "녹음" : ""].filter(Boolean).join(" · ")));
     open.addEventListener("click", () => openMemo(m));
     const acts = el("div", "acts");
     const pin = el("button", "btn small" + (m.pinned ? " pin-on" : ""), m.pinned ? "고정됨" : "고정");
@@ -511,6 +701,7 @@ function closeSheet() {
   $("#sheet-back").hidden = true;
   sheetOpen = null;
   if (was === "ai-sheet" && aiCtl) aiCtl.abort();
+  if (was === "ask-sheet" && askCtl) askCtl.abort();
   if (was === "more-sheet") cleanupAudio();
 }
 $("#sheet-back").addEventListener("click", closeSheet);
@@ -525,6 +716,7 @@ function openCal(i, r) {
   $("#cal-title").value = eventTitle(lines[i], r);
   $("#cal-date").value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   $("#cal-time").value = e.hasTime ? `${pad(d.getHours())}:${pad(d.getMinutes())}` : "";
+  $("#cal-end").value = e.until ? `${pad(e.until.getHours())}:${pad(e.until.getMinutes())}` : "";
   openSheet("cal-sheet");
 }
 function calPicked() {
@@ -534,6 +726,13 @@ function calPicked() {
   const [hh, mi] = tm ? tm.split(":").map(Number) : [0, 0];
   const out = { date: new Date(y, m - 1, d, hh, mi), hasTime: Boolean(tm) };
   if (calCtx.days) out.end = new Date(y, m - 1, d + calCtx.days);
+  const en = $("#cal-end").value;
+  if (tm && en) {
+    const [eh, emi] = en.split(":").map(Number);
+    let u = new Date(y, m - 1, d, eh, emi);
+    if (u <= out.date) u = new Date(u.getTime() + 864e5);
+    out.until = u;
+  }
   return out;
 }
 // 그 날짜 뒤에 (12.02)를 붙인다(이미 있으면 바꾼다). 메모가 그새 바뀌었으면 건드리지 않는다
@@ -557,11 +756,47 @@ $("#cal-tag").addEventListener("click", () => {
 $("#cal-go").addEventListener("click", () => {
   const p = calPicked();
   if (!p) { $("#cal-date").focus(); return; }
-  window.open(googleCalendarUrl($("#cal-title").value.trim() || "일정", p), "_blank", "noopener");
+  const title = $("#cal-title").value.trim() || "일정";
+  if (native.has("calendar")) native.calendar(title, p);
+  else window.open(googleCalendarUrl(title, p), "_blank", "noopener");
   tagLine(p);
   closeSheet();
-  toast("구글 캘린더에서 [저장]을 누르면 끝나요");
+  toast(native.has("calendar") ? "캘린더에서 [저장]을 누르면 끝나요" : "구글 캘린더에서 [저장]을 누르면 끝나요");
 });
+
+// ---- 알림 (앱에서만)
+async function remindAt(i, r) {
+  const e = effective(i, r);
+  const at = e.hasTime ? e.date : new Date(e.date.getFullYear(), e.date.getMonth(), e.date.getDate(), 9, 0);
+  if (at <= new Date()) { toast("이미 지난 시각이에요"); return; }
+  try {
+    await native.remind(eventTitle(lines[i], r), at, cur.id);
+    flushSave();
+    toast(`${dateLabel({ date: at, hasTime: true })}에 알려 드릴게요`);
+  } catch (err) { toast((err && err.message) || "알림을 맞추지 못했어요"); }
+}
+// 위젯·공유·알림으로 앱이 열렸을 때
+function nativeAction(a) {
+  if (!a || !a.type) return;
+  if (a.type === "open") { const m = all.find((x) => x.id === a.id); if (m) openMemo(m); return; }
+  flushSave();
+  if (cur.body.trim() || cur.audioIds.length) showMemo(blankMemo());
+  selectTab("memo");
+  if (a.type === "share") { setText(`${String(a.text || "").trim()}\n`); toast("공유받은 내용으로 새 메모를 만들었어요"); return; }
+  ta.focus();
+  if (a.type === "voice") startListening();
+}
+// 위젯에 보낼 메모 목록 (고정 먼저, 최근 순으로 4개)
+let widgetTimer = null;
+function pushWidget() {
+  if (!native.has("widget")) return;
+  clearTimeout(widgetTimer);
+  widgetTimer = setTimeout(() => {
+    const items = all.filter((m) => m.body.trim()).sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || b.updatedAt - a.updatedAt)
+      .slice(0, 4).map((m) => ({ id: m.id, title: titleOf(m.body), preview: previewOf(m.body).slice(0, 80), when: whenText(m.updatedAt), pinned: Boolean(m.pinned) }));
+    native.widget(items);
+  }, 400);
+}
 
 // ======================= 말로 입력 (Chrome 받아쓰기, 또는 녹음 → Gemini·OpenAI)
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -603,7 +838,21 @@ function insertSpoken(piece) {
   onInput();
 }
 function micError(text) { say($("#memo-msg"), text, "err"); }
+async function startNativeSpeech() {
+  try { await native.speech.prepare(); } catch (e) { micError((e && e.message) || "음성 인식을 시작하지 못했어요."); return; }
+  listening = true;
+  setListen("on", "듣는 중");
+  try {
+    await native.speech.run({
+      onPartial: (t) => { $("#listen-text").textContent = t || "듣는 중"; },
+      onFinal: (t) => insertSpoken(t),
+      shouldContinue: () => listening,
+      onEnd: () => { listening = false; setListen("idle"); },
+    });
+  } catch (e) { listening = false; setListen("idle"); micError((e && e.message) || "음성 인식을 시작하지 못했어요."); }
+}
 function startBrowser() {
+  if (native.has("speech")) { startNativeSpeech(); return; }
   if (!SR) { micError("이 브라우저는 받아쓰기를 지원하지 않아요. 휴대폰 Chrome에서 열거나, 설정 → 말로 입력에서 녹음 방식으로 바꿔 주세요. 키보드의 마이크 버튼으로 말해도 돼요."); return; }
   recog = new SR();
   recog.lang = "ko-KR"; recog.continuous = true; recog.interimResults = true;
@@ -667,6 +916,7 @@ async function startRecorder() {
 }
 function stopListening() {
   if (sttCtl) { sttCtl.abort(); return; }
+  if (listening && native.speech.running) { listening = false; native.speech.stop(); return; }
   if (listening) { listening = false; try { recog && recog.stop(); } catch { /* 이미 멈춤 */ } setListen("idle"); return; }
   if (recorder && recorder.state !== "inactive") recorder.stop();
 }
@@ -676,6 +926,76 @@ function startListening() {
 }
 $("#btn-mic").addEventListener("click", () => { if (isListening()) stopListening(); else startListening(); });
 $("#listen-stop").addEventListener("click", stopListening);
+
+// ======================= @AI: 메모 안에서 묻고 시키기
+let askCtl = null, askCtx = null, askOut = "";
+function askWho() { const p = pickFor("@"); return p ? shortLabel(p.provider) : "키 필요"; }
+function cleanAnswer(t) {
+  let x = String(t || "").trim();
+  const fence = /^```[\w-]*\n([\s\S]*?)\n```$/.exec(x);
+  if (fence) x = fence[1].trim();
+  return x.replace(/\*\*(.+?)\*\*/g, "$1");
+}
+async function runAsk(i) {
+  const line = lines[i] || "";
+  const ai = parseAiLine(line);
+  if (!ai || !ai.text) return;
+  if (askCtl) askCtl.abort();
+  const memoText = lines.filter((l, k) => k !== i && !/^\s*@/.test(l)).join("\n");
+  askCtx = { memo: cur, line, i };
+  askOut = "";
+  $("#ask-q").textContent = line.trim();
+  $("#ask-result").hidden = true;
+  $("#ask-done").hidden = true;
+  $("#ask-retry").hidden = true;
+  openSheet("ask-sheet");
+  const pick = pickFor("@");
+  const using = $("#ask-using");
+  using.replaceChildren();
+  const change = el("button", "link", pick ? "바꾸기" : "설정에서 키 넣기");
+  change.type = "button";
+  change.addEventListener("click", goSettings);
+  using.append(pick ? `${shortLabel(pick.provider)} · ${pick.model} ` : "AI 회사 키가 아직 없어요. ", change);
+  if (!pick) { say($("#ask-msg"), "설정 → AI 연결에서 키를 넣으면 @로 무엇이든 물어볼 수 있어요.", "err"); return; }
+  const ctl = new AbortController();
+  askCtl = ctl;
+  $("#ask-stop").hidden = false;
+  say($("#ask-msg"), "생각하는 중…");
+  try {
+    const out = await complete(pick.provider, cfg(pick.provider), pick.model, buildAskPrompt(ai, memoText, new Date()), ctl.signal, { json: false });
+    if (askCtl !== ctl) return;
+    askOut = cleanAnswer(out);
+    $("#ask-result").textContent = askOut;
+    $("#ask-result").hidden = false;
+    $("#ask-done").hidden = false;
+    say($("#ask-msg"), "");
+  } catch (e) {
+    if (askCtl === ctl) say($("#ask-msg"), (e && e.message) || "답을 받지 못했어요.", e && e.code === "cancelled" ? "" : "err");
+  } finally {
+    if (askCtl === ctl) { askCtl = null; $("#ask-stop").hidden = true; $("#ask-retry").hidden = false; }
+  }
+}
+function askPlace(mode) {
+  if (!askCtx || !askOut) return;
+  if (askCtx.memo !== cur) { closeSheet(); toast("다른 메모를 열어서 넣지 못했어요. 복사해서 붙여 주세요."); return; }
+  let i = lines[askCtx.i] === askCtx.line ? askCtx.i : lines.indexOf(askCtx.line);
+  const ls = i >= 0 ? lineStart(i) : ta.value.length;
+  const len = i >= 0 ? askCtx.line.length : 0;
+  if (mode === "below" || i < 0) replaceRange(ls + len, ls + len, `${i >= 0 || ta.value ? "\n" : ""}${askOut}`, { focus: false });
+  else replaceRange(ls, ls + len, askOut, { focus: false });
+  closeSheet();
+  toast(mode === "below" ? "답을 아래에 넣었어요" : "@줄을 답으로 바꿨어요");
+}
+$("#ask-insert").addEventListener("click", () => askPlace("below"));
+$("#ask-replace").addEventListener("click", () => askPlace("replace"));
+$("#ask-copy").addEventListener("click", () => copyText(askOut));
+$("#ask-stop").addEventListener("click", () => { if (askCtl) askCtl.abort(); });
+$("#ask-close").addEventListener("click", closeSheet);
+$("#ask-retry").addEventListener("click", () => {
+  if (!askCtx || askCtx.memo !== cur) return;
+  const i = lines[askCtx.i] === askCtx.line ? askCtx.i : lines.indexOf(askCtx.line);
+  if (i >= 0) runAsk(i);
+});
 
 // ======================= AI 정리
 let aiTpl = lsGet("quickmemo.template") || TEMPLATES[0].name;
@@ -930,6 +1250,18 @@ function renderPicks() {
     box.append(wrap);
     bindPick(sel, inp, dl, () => S.perTemplate[t.name] || { provider: "", model: "" }, (v) => { if (v.provider) S.perTemplate[t.name] = v; else delete S.perTemplate[t.name]; saveSettings(); }, true);
   });
+  // @명령·질문에 쓸 모델
+  const wrap = el("div", "pick");
+  wrap.append(el("span", "label", "@ 명령·질문"));
+  const row = el("div", "pick-row");
+  const sel = el("select"); sel.setAttribute("aria-label", "@ 명령 회사");
+  const inp = el("input"); inp.type = "text"; inp.className = "mono"; inp.autocomplete = "off"; inp.spellcheck = false; inp.placeholder = "기본 모델";
+  inp.setAttribute("list", "dl-tp-ask"); inp.setAttribute("aria-label", "@ 명령 모델");
+  const dl = el("datalist"); dl.id = "dl-tp-ask";
+  row.append(sel, inp, dl);
+  wrap.append(row);
+  box.append(wrap);
+  bindPick(sel, inp, dl, () => S.perTemplate["@"] || { provider: "", model: "" }, (v) => { if (v.provider) S.perTemplate["@"] = v; else delete S.perTemplate["@"]; saveSettings(); }, true);
 }
 function renderStt() {
   for (const r of document.querySelectorAll('input[name="stt"]')) {
@@ -946,9 +1278,12 @@ function renderStt() {
 }
 function refreshSettings() {
   renderProviders(); renderPicks(); renderStt();
+  $("#map-app").value = S.mapApp || "naver";
+  $("#fx-state").textContent = fx ? `환율: ${fx.date}에 받은 값 (ExchangeRate-API)` : "환율: 아직 안 받음 (환율이 들어간 줄을 쓰면 받아 와요)";
   $("#week-start").value = String(S.weekStart);
   $("#pm-guess").checked = Boolean(S.pmGuess);
 }
+$("#map-app").addEventListener("change", (e) => { S.mapApp = e.target.value; saveSettings(); analyze(); });
 $("#week-start").addEventListener("change", (e) => { S.weekStart = Number(e.target.value); saveSettings(); analyze(); });
 $("#pm-guess").addEventListener("change", (e) => { S.pmGuess = e.target.checked; saveSettings(); analyze(); });
 let wipeArmed = false;
@@ -1056,9 +1391,15 @@ async function init() {
   if (canFolder) { try { folder = (await kv.get("folder")) || null; } catch { folder = null; } }
   audio.prune(30).catch(() => {});
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-  if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+  if (!native.is && "serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+  pushWidget();
   const q = new URLSearchParams(location.search);
-  if (q.has("voice")) startListening();
+  // 다른 앱에서 [공유 → 퀵메모]로 보낸 글
+  const shared = [q.get("title"), q.get("text"), q.get("url")].filter(Boolean).join("\n").trim();
+  if (shared) { history.replaceState(null, "", location.pathname); setText(shared + "\n"); toast("공유받은 내용으로 새 메모를 만들었어요"); }
+  await native.init({ onAction: nativeAction });
+  if (shared) { /* 이미 처리 */ }
+  else if (q.has("voice")) startListening();
   else if (matchMedia("(pointer: fine)").matches) ta.focus();
 }
 init();
