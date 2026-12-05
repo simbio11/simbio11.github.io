@@ -208,7 +208,7 @@ audio { width: 100%; }
     <div class="chips" id="tags" role="group" aria-label="태그로 거르기" hidden></div>
     <div class="list" id="list"></div>
     <div class="empty" id="list-empty">아직 메모가 없어요.</div>
-    <p class="hint">메모는 이 휴대폰의 이 브라우저에만 있어요. 설정 → 저장에서 백업하거나 폴더에 함께 저장할 수 있어요.</p>
+    <p class="hint" id="list-hint">메모는 이 휴대폰의 이 브라우저에만 있어요. 설정 → 저장에서 백업하거나 폴더에 함께 저장할 수 있어요.</p>
   </section>
 
   <!-- 설정 -->
@@ -230,7 +230,7 @@ audio { width: 100%; }
     </div>
     <div class="panel">
       <h2>AI 연결</h2>
-      <p class="hint">AI 정리와 녹음 받아쓰기에 쓸 회사의 API 키를 넣어요. [모델 불러오기]를 누르면 그 회사의 지금 모델 목록을 최신순으로 받아 와요. 키는 이 휴대폰의 이 브라우저에만 저장돼요.</p>
+      <p class="hint">AI 정리와 녹음 받아쓰기에 쓸 회사의 API 키를 넣어요. [모델 불러오기]를 누르면 그 회사의 지금 모델 목록을 최신순으로 받아 와요. 키는 이 휴대폰에만 저장돼요.</p>
       <div id="providers" style="display:grid;gap:8px"></div>
     </div>
     <div class="panel">
@@ -249,7 +249,7 @@ audio { width: 100%; }
     <div class="panel">
       <h2>말로 입력</h2>
       <fieldset id="stt">
-        <label class="radio"><input type="radio" name="stt" value="browser"><span>Chrome 받아쓰기 <small>무료. 말하는 동안 바로 글자가 들어가요. 휴대폰 Chrome에서 가장 잘 돼요.</small></span></label>
+        <label class="radio"><input type="radio" name="stt" value="browser"><span id="stt-browser-label">Chrome 받아쓰기 <small>무료. 말하는 동안 바로 글자가 들어가요. 휴대폰 Chrome에서 가장 잘 돼요.</small></span></label>
         <label class="radio"><input type="radio" name="stt" value="gemini"><span>녹음해서 Gemini로 받아쓰기 <small>Gemini 키 필요. 멈추면 녹음을 보내 받아써요. 녹음은 30일 보관.</small></span></label>
         <label class="radio"><input type="radio" name="stt" value="openai"><span>녹음해서 OpenAI로 받아쓰기 <small>OpenAI 키 필요. 녹음은 30일 보관.</small></span></label>
       </fieldset>

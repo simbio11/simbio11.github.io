@@ -19,6 +19,8 @@ const FEATURES = {
   widget: () => available("QuickMemo"),
   remind: () => available("LocalNotifications"),
   speech: () => available("QuickMemo"),
+  files: () => available("QuickMemo"),
+  share: () => available("QuickMemo"),
 };
 
 let speechState = null;
@@ -74,6 +76,11 @@ export const native = {
     const id = Math.floor(at.getTime() / 1000) % 2147483647;
     await ln.schedule({ notifications: [{ id, title, body: "퀵메모 알림", schedule: { at, allowWhileIdle: true }, isExactNotification: exact, extra: { memoId } }] });
   },
+
+  // 파일로 저장: 휴대폰 '파일' 화면에서 둘 곳을 고른다. { saved: true|false }
+  saveFile(name, text, mime) { return plug("QuickMemo").saveFile({ name, text, mime }); },
+  // 다른 앱으로 보내기 (카카오톡, 메일 등)
+  share(title, text) { return plug("QuickMemo").shareText({ title, text }); },
 
   // 위젯에 보여 줄 메모 (고정 먼저, 최근 순)
   widget(items) {

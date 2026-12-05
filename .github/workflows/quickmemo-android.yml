@@ -91,6 +91,15 @@ jobs:
           path: quickmemo-app/out/*
           retention-days: 14
 
+      - name: 서명 전 APK를 비공개 초안 릴리스에 두기
+        if: steps.key.outputs.signed != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ steps.out.outputs.version }}
+        run: |
+          gh release create "quickmemo-unsigned-v$V" out/quickmemo-unsigned.apk --draft \
+            --target "${{ github.sha }}" --title "퀵메모 $V (서명 전)" --notes "서명 비밀번호 시크릿이 없어 서명하지 않은 빌드입니다."
+
       - name: 릴리스에 올리기
         if: steps.key.outputs.signed == 'true'
         env:

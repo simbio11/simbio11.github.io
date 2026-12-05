@@ -513,6 +513,12 @@ async function removeFile(m) {
   try { await folder.removeEntry(m.file); } catch { /* 이미 없음 */ }
 }
 function download(name, text, type) {
+  if (native.has("files")) {
+    native.saveFile(name, text, type.split(";")[0])
+      .then((r) => { if (r && r.saved) toast("파일로 저장했어요"); })
+      .catch((e) => toast((e && e.message) || "파일로 저장하지 못했어요"));
+    return;
+  }
   const url = URL.createObjectURL(new Blob([text], { type }));
   const a = el("a");
   a.href = url; a.download = name;
@@ -1099,7 +1105,7 @@ $("#btn-more").addEventListener("click", async () => {
   $("#m-pin").disabled = empty;
   $("#m-file").disabled = empty;
   $("#m-copy").disabled = empty;
-  $("#m-share").hidden = !navigator.share;
+  $("#m-share").hidden = !navigator.share && !native.has("share");
   $("#m-share").disabled = empty;
   $("#m-del").disabled = !isSaved(cur);
   const wrap = $("#m-audio-wrap");
@@ -1135,6 +1141,7 @@ $("#m-copy").addEventListener("click", async () => {
   try { await navigator.clipboard.writeText(cur.body); toast("복사했어요"); } catch { toast("복사하지 못했어요"); }
 });
 $("#m-share").addEventListener("click", async () => {
+  if (native.has("share")) { native.share(titleOf(cur.body), cur.body).catch((e) => toast((e && e.message) || "보내지 못했어요")); return; }
   try { await navigator.share({ title: titleOf(cur.body), text: cur.body }); } catch { /* 취소 */ }
 });
 $("#m-del").addEventListener("click", () => {
@@ -1397,6 +1404,10 @@ async function init() {
   // 다른 앱에서 [공유 → 퀵메모]로 보낸 글
   const shared = [q.get("title"), q.get("text"), q.get("url")].filter(Boolean).join("\n").trim();
   if (shared) { history.replaceState(null, "", location.pathname); setText(shared + "\n"); toast("공유받은 내용으로 새 메모를 만들었어요"); }
+  if (native.is) {
+    $("#list-hint").textContent = "메모는 이 휴대폰의 퀵메모 앱에만 있어요. 설정 → 저장에서 백업 파일을 만들어 둘 수 있어요.";
+    $("#stt-browser-label").innerHTML = "휴대폰 음성 인식 <small>무료. 말하는 동안 바로 글자가 들어가요. 멈추기 전까지 계속 들어요.</small>";
+  }
   await native.init({ onAction: nativeAction });
   if (shared) return;
   if (q.has("voice")) startListening();

@@ -1,6 +1,7 @@
 package io.github.simbio11.quickmemo;
 
 import android.Manifest;
+import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.net.Uri;
@@ -16,8 +17,12 @@ import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
+import androidx.activity.result.ActivityResult;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
@@ -33,6 +38,8 @@ import java.util.TimeZone;
  * - setWidgetData: 홈 화면 위젯에 보여 줄 메모 목록을 저장하고 위젯을 새로 그린다
  * - takeAction / "action" 이벤트: 위젯 버튼이나 '공유'로 앱이 열렸을 때 할 일
  * - speechStart / speechStop / "speech" 이벤트: 휴대폰 음성 인식으로 받아쓰기 (멈추기 전까지 계속)
+ * - saveFile: 파일로 저장 (어디에 둘지 휴대폰 '파일' 화면에서 고른다)
+ * - shareText: 다른 앱으로 보내기
  */
 @CapacitorPlugin(name = "QuickMemo", permissions = { @Permission(alias = "microphone", strings = { Manifest.permission.RECORD_AUDIO }) })
 public class QuickMemoPlugin extends Plugin {
@@ -207,6 +214,54 @@ public class QuickMemoPlugin extends Plugin {
         WidgetData.save(getContext(), call.getString("json", "[]"));
         WidgetData.refreshAll(getContext());
         call.resolve();
+    }
+
+    // ============ 파일로 저장 · 보내기 (앱 화면(WebView)은 내려받기와 공유를 못 한다)
+    @PluginMethod
+    public void saveFile(PluginCall call) {
+        String name = call.getString("name", "퀵메모.txt");
+        String mime = call.getString("mime", "text/plain");
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(mime).putExtra(Intent.EXTRA_TITLE, name);
+        try {
+            startActivityForResult(call, i, "saveFileResult");
+        } catch (ActivityNotFoundException e) {
+            call.reject("파일을 저장할 앱이 없어요");
+        }
+    }
+
+    @ActivityCallback
+    private void saveFileResult(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        Intent data = result.getData();
+        if (result.getResultCode() != Activity.RESULT_OK || data == null || data.getData() == null) {
+            JSObject r = new JSObject();
+            r.put("saved", false);
+            call.resolve(r);
+            return;
+        }
+        try (OutputStream os = getContext().getContentResolver().openOutputStream(data.getData(), "wt")) {
+            if (os == null) throw new IllegalStateException("no stream");
+            os.write(call.getString("text", "").getBytes(StandardCharsets.UTF_8));
+            JSObject r = new JSObject();
+            r.put("saved", true);
+            call.resolve(r);
+        } catch (Exception e) {
+            call.reject("파일을 저장하지 못했어요");
+        }
+    }
+
+    @PluginMethod
+    public void shareText(PluginCall call) {
+        String text = call.getString("text", "");
+        String title = call.getString("title");
+        Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text);
+        if (title != null && !title.isEmpty()) send.putExtra(Intent.EXTRA_SUBJECT, title);
+        try {
+            getActivity().startActivity(Intent.createChooser(send, null));
+            call.resolve();
+        } catch (ActivityNotFoundException e) {
+            call.reject("보낼 앱이 없어요");
+        }
     }
 
     // ============ 받아쓰기
