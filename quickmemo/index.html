@@ -15,7 +15,7 @@
 /* 한 손 메모장: 위에 도구 줄, 가운데 메모 한 장, 키보드 바로 위에 제안 줄 */
 :root {
   --bg: #f3f5f8; --surface: #ffffff; --ink: #17202b; --muted: #5a6576; --line: #d8dee7;
-  --ghost: #8e98a8; --accent: #2b54c6; --accent-ink: #ffffff; --soft: #e6ecf9;
+  --ghost: #8e98a8; --accent: #2b54c6; --accent-ink: #ffffff; --soft: #e6ecf9; --aip: #dcf2e3;
   --warn: #b8620e; --rec: #cc3d35; --rec-ink: #ffffff; --rec-ring: rgba(204, 61, 53, 0.28); --ok: #22744d;
   --font: "IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
@@ -24,7 +24,7 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #0f1319; --surface: #171d26; --ink: #e3e8ef; --muted: #97a2b2; --line: #28313e;
-    --ghost: #6f7a8b; --accent: #88a3f2; --accent-ink: #0f1319; --soft: #1c2740;
+    --ghost: #6f7a8b; --accent: #88a3f2; --accent-ink: #0f1319; --soft: #1c2740; --aip: #173523;
     --warn: #f0a34b; --rec: #ff6d62; --rec-ink: #1d0b09; --rec-ring: rgba(255, 109, 98, 0.3); --ok: #62c491; color-scheme: dark;
   }
 }
@@ -81,8 +81,16 @@ button:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-
 .mirror .tag { background: var(--soft); border-radius: 6px; box-shadow: 0 0 0 2px var(--soft); }
 .mirror .done { text-decoration: line-through var(--ghost); text-decoration-thickness: 2px; }
 .mirror .ai { background: var(--soft); border-radius: 6px; box-shadow: 0 0 0 3px var(--soft); }
-.ask-q { font-weight: 500; overflow-wrap: anywhere; }
-pre.src.answer { font-family: var(--font); font-size: 0.95rem; line-height: 1.65; }
+/* @AI: 기다리는 동안, 그리고 고르기 전의 수정본 */
+.mirror .ghost.busy { color: var(--accent); animation: qm-pulse 1.4s ease-in-out infinite; }
+.mirror .aip { background: var(--aip); border-radius: 4px; box-shadow: 0 0 0 2px var(--aip); }
+.mirror .aip.fresh { animation: qm-in 0.7s ease-out both; }
+.mirror .ai.busy { animation: qm-pulse 1.4s ease-in-out infinite; }
+@keyframes qm-pulse { 50% { opacity: 0.35; } }
+@keyframes qm-in { from { background: transparent; box-shadow: 0 0 0 2px transparent; } }
+.chip-note { flex: none; align-self: center; padding: 0 4px; font-size: 0.86rem; font-weight: 600; color: var(--accent); white-space: nowrap; }
+.chip-note.busy { animation: qm-pulse 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .mirror .ghost.busy, .mirror .ai.busy, .chip-note.busy, .mirror .aip.fresh { animation: none; } }
 .feature-list { margin: 0; padding-left: 1.1em; display: grid; gap: 4px; font-size: 0.9rem; }
 .feature-list code { font-family: var(--mono); font-size: 0.82rem; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 0 5px; }
 
@@ -246,7 +254,7 @@ body.wide .sheet .handle { display: none; }
         <li>할 일: <code>- [ ] 우유</code> (엔터로 다음 칸, 제안 줄에서 완료), 뽑기: <code>김밥, 라면, 돈까스 중 하나</code> <code>주사위</code></li>
         <li>바로 걸기·찾기: 전화번호, 메일, 링크, 주소, 계좌번호를 알아봐요.</li>
         <li><code>/</code>로 빠른 입력 (<code>/오늘</code> <code>/할일</code> <code>/표</code> <code>/가계부</code>), <code>#태그</code>, <code>[[메모 제목]]</code>으로 다른 메모 잇기</li>
-        <li><code>@</code>로 AI에게: <code>@요약</code> <code>@할일</code> <code>@일정</code> <code>@번역 일본어</code> <code>@맞춤법</code> 또는 <code>@아무 질문</code></li>
+        <li><code>@</code>로 AI에게: <code>@요약</code> <code>@할일</code> <code>@일정</code> <code>@번역 일본어</code> <code>@맞춤법</code> 또는 <code>@아무 질문</code> → 엔터(또는 [AI에게 보내기])를 누르면 그 자리에 <b>AI 수정본</b>이 떠요. [적용]이나 [되돌리기]를 고르세요.</li>
       </ul>
       <div class="row"><button class="btn small" id="try-features">기능 둘러보기 메모 만들기</button></div>
     </div>
@@ -359,27 +367,6 @@ body.wide .sheet .handle { display: none; }
     <span class="grow"></span>
     <button class="btn" id="cal-tag">메모에만 붙이기</button>
     <button class="btn primary" id="cal-go">구글 캘린더에 추가</button>
-  </div>
-</div>
-
-<div class="sheet" id="ask-sheet" role="dialog" aria-labelledby="ask-h" hidden>
-  <span class="handle" aria-hidden="true"></span>
-  <h2 id="ask-h">AI에게</h2>
-  <div class="ask-q" id="ask-q"></div>
-  <div class="hint" id="ask-using"></div>
-  <div class="msg" id="ask-msg" aria-live="polite"></div>
-  <pre class="src answer" id="ask-result" hidden></pre>
-  <div class="row" id="ask-done" hidden>
-    <button class="btn" id="ask-copy">복사</button>
-    <button class="btn" id="ask-replace">@줄 대신 넣기</button>
-    <span class="grow"></span>
-    <button class="btn primary" id="ask-insert">아래에 넣기</button>
-  </div>
-  <div class="row">
-    <button class="btn" id="ask-close">닫기</button>
-    <span class="grow"></span>
-    <button class="btn" id="ask-stop" hidden>멈추기</button>
-    <button class="btn" id="ask-retry" hidden>다시 묻기</button>
   </div>
 </div>
 

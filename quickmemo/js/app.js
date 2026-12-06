@@ -1,11 +1,11 @@
 // 퀵메모 화면 — 메모장, 목록, 설정. 엔진(계산·날짜·단어·AI·저장)을 화면에 잇는다.
 import { analyzeMemo, applyToLine, selectionStats } from "./calc.js";
 import { findDates, dateLabel, dateTag, dateGhost, eventTitle, googleCalendarUrl } from "./dates.js";
-import { detectLine, parseAiLine, AI_PRESETS, slashMatches, tagsOf, todoCount, continueList } from "./smart.js";
+import { detectLine, parseAiLine, aiCompletion, AI_PRESETS, slashMatches, tagsOf, todoCount, continueList } from "./smart.js";
 import { buildVocab, suggest, currentWord } from "./words.js";
 import {
   PROVIDERS, PIDS, shortLabel, fetchModels, complete, parseJsonLoose, transcribe,
-  TEMPLATES, stamp, toFrontmatter, safeTitle, coerce, organizedNote, buildPrompt, buildAskPrompt,
+  TEMPLATES, stamp, toFrontmatter, safeTitle, coerce, organizedNote, buildPrompt, buildAskPrompt, readAnswer,
 } from "./ai.js";
 import { memos, audio, kv } from "./store.js";
 import { native } from "./native.js";
@@ -99,13 +99,14 @@ const TAG_RE = /\((\d{1,2})\.(\d{1,2})\)/g;
 function analyze() {
   const text = ta.value;
   lines = text.split("\n");
+  checkPend();
   // 맨 위 --- 머리말(AI 정리 결과 등)은 계산·날짜를 보지 않는다
   fmEnd = 0;
   if (lines[0] === "---") { const k = lines.indexOf("---", 1); if (k > 0) fmEnd = k + 1; }
   const now = new Date();
   const opts = { weekStart: Number(S.weekStart), pmGuess: Boolean(S.pmGuess) };
   // 단위·환율·시간 계산·연락처·@AI 등 → 그 자리는 날짜·계산이 건드리지 않는다
-  const ctx = { now, rates: fx && fx.rates, ratesDate: fx && fx.date, mapApp: S.mapApp || "naver", pick };
+  const ctx = { now, rates: fx && fx.rates, ratesDate: fx && fx.date, mapApp: S.mapApp || "naver", pick, aiReady: aiReady() };
   smartRes = lines.map((l, i) => (i < fmEnd ? NO_SMART : detectLine(l, ctx)));
   dateRes = lines.map((l, i) => (i < fmEnd || smartRes[i].ai ? [] : findDates(l, now, opts).filter((r) => !overlaps(r.index, r.index + r.length, smartRes[i].claims))));
   tagRes = lines.map((l, i) => (i < fmEnd || smartRes[i].ai ? [] : [...l.matchAll(TAG_RE)].map((m) => ({ index: m.index, length: m[0].length, m: +m[1], d: +m[2] }))));
@@ -142,6 +143,7 @@ function effective(i, r) {
   return out;
 }
 function ghostFor(i) {
+  if (asking && asking.memo === cur && askLine(asking) === i) return { text: "✦ AI가 쓰는 중…", cls: "busy" };
   const parts = [];
   let warn = false;
   const c = calcRes[i] || { kind: "none" };
@@ -156,25 +158,37 @@ function ghostFor(i) {
 // 거울: 글자는 투명, 날짜 밑줄과 줄 끝 회색 결과만 보인다
 function renderMirror() {
   const frag = document.createDocumentFragment();
+  const pr = pendRange(), age = pr ? Date.now() - pend.at : 0;
+  let off = 0;
   lines.forEach((line, i) => {
     if (i) frag.append("\n");
+    const ls = off;
+    off += line.length + 1;
+    // AI 수정본 줄(고친 경우는 바뀐 줄만)은 바탕색으로 보여 준다
+    let box = frag;
+    if (pr && ls >= pr[0] && ls + line.length <= pr[1] && line.trim() && !(pend.seen && pend.seen.has(line))) {
+      box = el("span", "aip" + (age < 700 ? " fresh" : ""));
+      if (age < 700) box.style.animationDelay = `-${age}ms`;
+      frag.append(box);
+    }
     const marks = dateRes[i].map((r) => [r.index, r.index + r.length, "dt"]);
     const c = calcRes[i];
     if (c && c.kind === "stale") marks.push([c.replaceFrom, c.replaceTo, "stale"]);
-    for (const m of (smartRes[i] || NO_SMART).marks) if (m[1] > m[0]) marks.push(m);
+    const busy = asking && asking.memo === cur && askLine(asking) === i;
+    for (const m of (smartRes[i] || NO_SMART).marks) if (m[1] > m[0]) marks.push(busy && m[2] === "ai" ? [m[0], m[1], "ai busy"] : m);
     marks.sort((a, b) => a[0] - b[0]);
     let pos = 0;
     for (const [a, b, cls] of marks) {
       if (a < pos) continue;
-      if (a > pos) frag.append(line.slice(pos, a));
-      frag.append(el("span", cls, line.slice(a, b)));
+      if (a > pos) box.append(line.slice(pos, a));
+      box.append(el("span", cls, line.slice(a, b)));
       pos = b;
     }
-    if (pos < line.length) frag.append(line.slice(pos));
+    if (pos < line.length) box.append(line.slice(pos));
     const g = ghostFor(i);
     if (g) {
       const anchor = el("span", "anchor");
-      anchor.append(el("span", "ghost" + (g.warn ? " warn" : ""), g.text));
+      anchor.append(el("span", "ghost" + (g.warn ? " warn" : "") + (g.cls ? " " + g.cls : ""), g.text));
       frag.append(anchor);
     }
   });
@@ -210,33 +224,35 @@ function vocabFor(text, w) {
   return v;
 }
 let chipActions = [];
-function chip(label, cls, run) {
+function chip(label, cls, run, tab = true) {
   const b = el("button", "chip" + (cls ? " " + cls : ""), label);
   b.type = "button";
   b.addEventListener("click", () => { run(); });
-  chipActions.push(run);
+  if (tab) chipActions.push(run);
   return b;
 }
 function renderSuggest() {
   const bar = $("#suggest");
   chipActions = [];
-  if (document.activeElement !== ta || isListening() || sheetOpen || $("#view-memo").hidden) { bar.hidden = true; return; }
+  if (isListening() || sheetOpen || $("#view-memo").hidden) { bar.hidden = true; return; }
+  // AI 수정본이 떠 있으면 고를 때까지 그것만 (메모 칸 밖을 눌러도 남는다)
+  const ai = aiBar();
+  if (pendRange() || (ai.length && document.activeElement !== ta)) { bar.replaceChildren(...ai); bar.hidden = !ai.length; return; }
+  if (document.activeElement !== ta) { bar.hidden = true; return; }
   const text = ta.value, caret = ta.selectionStart, collapsed = ta.selectionStart === ta.selectionEnd;
   const i = lineAt(caret), ls = lineStart(i), line = lines[i] || "";
   const before = text.slice(ls, caret);
   const sm = smartRes[i] || NO_SMART;
-  const chips = [];
+  const chips = [...ai];
   let completing = false, m;
   // 0) 쓰는 중인 특수 입력: @명령, /빠른 입력, #태그, [[메모 링크
   if (collapsed && (m = /^\s*@([가-힣A-Za-z]*)$/.exec(before)) && caret === ls + line.length) {
     completing = true;
-    if (m[1] && sm.ai && sm.ai.text) chips.push(chip(`AI에게 보내기 · ${askWho()}`, "primary", () => runAsk(i)));
-    for (const p of AI_PRESETS.filter((x) => x.key.startsWith(m[1]))) {
-      chips.push(chip(`@${p.key} · ${p.desc}`, "", () => {
-        replaceRange(ls, ls + line.length, `@${p.key}${p.arg ? " " + p.arg : ""}`);
-        runAsk(lineAt(ta.selectionStart));
-      }));
-    }
+    // 고르면 '@요약 '까지만 넣고 이어서 쓰게 둔다 (보내기는 엔터나 [AI에게 보내기])
+    // '@할'처럼 덜 쓴 명령이면 명령 칩이 먼저, 다 쓴 명령이나 자유 질문이면 보내기가 먼저
+    const pre = AI_PRESETS.filter((x) => x.key.startsWith(m[1])).map((p) => chip(`@${p.key} · ${p.desc}`, "", () => replaceRange(ls, ls + line.length, `@${p.key} `)));
+    const send = m[1] && sm.ai && sm.ai.text ? [sendChip(i)] : [];
+    chips.push(...(aiCompletion(line) ? [...pre, ...send] : [...send, ...pre]));
   } else if (collapsed && (m = /(?:^|\s)\/([가-힣A-Za-z]*)$/.exec(before))) {
     completing = true;
     const start = caret - m[1].length - 1;
@@ -257,7 +273,7 @@ function renderSuggest() {
     if (w) for (const x of suggest(w.word, vocabFor(text, w), { hidden: new Set(S.hidden) })) chips.push(chip(x, "word", () => replaceRange(w.start, w.end, x)));
   }
   // 2) @AI 줄
-  if (!completing && sm.ai && sm.ai.text) chips.push(chip(`AI에게 보내기 · ${askWho()}`, "primary", () => runAsk(i)));
+  if (!completing && sm.ai && sm.ai.text && !(asking && asking.memo === cur && askLine(asking) === i)) chips.unshift(sendChip(i));
   // 3) 여러 줄을 고르면 엑셀 아래 상태 줄처럼: 합계·평균·최대·최소·개수
   const sel = collapsed ? null : selStats();
   if (sel) {
@@ -285,6 +301,7 @@ function renderSuggest() {
   bar.replaceChildren(...chips);
   bar.hidden = !chips.length;
 }
+function sendChip(i) { return chip(`AI에게 보내기 · ${askWho()}`, "primary", () => sendAsk(i)); }
 // 태그 후보: 모든 메모의 #태그를 많이 쓴 순서로
 function tagSuggest(prefix) {
   const v = new Map();
@@ -442,6 +459,23 @@ ta.addEventListener("blur", () => setTimeout(renderSuggest, 0));
 document.addEventListener("selectionchange", () => { if (document.activeElement === ta) queueSuggest(); });
 ta.addEventListener("click", queueSuggest);
 ta.addEventListener("keyup", (e) => { if (e.key.startsWith("Arrow") || e.key === "Home" || e.key === "End") queueSuggest(); });
+// @줄 끝에서 엔터 = AI에게 보내기 (Shift + 엔터는 그냥 줄바꿈). 휴대폰 키보드도 되게 입력 이벤트로 본다
+let plainEnter = false;
+ta.addEventListener("keydown", (e) => { if (e.key === "Enter") plainEnter = e.shiftKey || e.altKey; });
+ta.addEventListener("input", (e) => {
+  if (e.inputType !== "insertLineBreak" && e.inputType !== "insertParagraph" && !(e.inputType === "insertText" && e.data === "\n")) return;
+  const shift = plainEnter;
+  plainEnter = false;
+  const v = ta.value, c = ta.selectionStart;
+  if (shift || c !== ta.selectionEnd || v[c - 1] !== "\n" || (c < v.length && v[c] !== "\n")) return;
+  const ps = v.lastIndexOf("\n", c - 2) + 1;
+  const line = v.slice(ps, c - 1), ai = parseAiLine(line), done = aiCompletion(line);
+  if (done) { e.stopImmediatePropagation(); replaceRange(ps, c, `@${done.key} `); return; }
+  if (!ai || !ai.text || !aiReady()) return;
+  e.stopImmediatePropagation();
+  replaceRange(c - 1, c, "");
+  sendAsk(lineAt(ps));
+});
 // 엔터: 할 일·글머리표·번호 목록을 다음 줄에 이어 준다(빈 항목에서 엔터면 목록 끝)
 // 목록·할 일 줄 끝에서 엔터: 줄바꿈이 들어간 바로 뒤에 다음 칸 기호를 붙인다 (빈 칸에서 엔터면 목록을 끝낸다)
 ta.addEventListener("input", (e) => {
@@ -561,6 +595,8 @@ function download(name, text, type) {
 
 // ======================= 메모 열기·새로 만들기
 function showMemo(m, { caretEnd = true } = {}) {
+  if (asking && asking.memo !== m) { asking.ctl.abort(); asking = null; }
+  if (pend && pend.memo !== m) pend = null;
   cur = m;
   if (!cur.audioIds) cur.audioIds = [];
   ta.value = m.body;
@@ -690,10 +726,11 @@ const KEYS_HELP = [
   ["Ctrl + S", "지금 저장"],
   ["Ctrl + F", "메모 찾기 (넓은 화면)"],
   ["Tab", "첫 번째 제안 받기"],
-  ["Ctrl + Enter", "이 줄 계산 적용"],
+  ["Enter (@줄 끝)", "AI에게 보내기 (Shift + Enter는 줄바꿈)"],
+  ["Ctrl + Enter", "이 줄 계산 적용 · @줄 보내기 · AI 수정본 적용"],
   ["Ctrl + Shift + Enter", "계산 모두 적용"],
   ["Alt + ↑ / ↓", "위·아래 메모로"],
-  ["Esc", "창 닫기 · 찾기에서 메모로"],
+  ["Esc", "창 닫기 · AI 수정본 되돌리기 · 찾기에서 메모로"],
 ];
 $("#keys").replaceChildren(...KEYS_HELP.flatMap(([k, d]) => [el("dt", "", native.platform === "darwin" ? k.replace(/Ctrl/g, "⌘").replace(/Alt/g, "⌥") : k), el("dd", "", d)]));
 if (native.hotkey) $("#keys").prepend(el("dt", "", native.hotkey), el("dd", "", "어디서든 새 메모 (퀵메모가 켜져 있을 때)"));
@@ -705,8 +742,15 @@ document.addEventListener("keydown", (e) => {
   if (mod && !e.altKey && !e.shiftKey && code === "KeyS") { e.preventDefault(); dirty = true; flushSave().then(() => toast("저장했어요")); return; }
   if ((mod && native.desktop && !e.shiftKey && code === "KeyN") || (e.altKey && !mod && code === "KeyN")) { e.preventDefault(); newMemo(); return; }
   if (mod && !e.altKey && !e.shiftKey && code === "KeyF" && wide && !sheetOpen) { e.preventDefault(); $("#search").focus(); $("#search").select(); return; }
+  if (pendRange() && !sheetOpen && $("#view-memo").hidden === false) {
+    if (mod && e.key === "Enter") { e.preventDefault(); acceptPend(); return; }
+    if (e.key === "Escape") { e.preventDefault(); revertPend(); return; }
+  }
+  if (e.key === "Escape" && asking && asking.memo === cur && !sheetOpen) { e.preventDefault(); stopAsk(); return; }
   if (mod && e.key === "Enter" && document.activeElement === ta) {
     e.preventDefault();
+    const k = lineAt(ta.selectionStart), ak = parseAiLine(lines[k] || "");
+    if (!e.shiftKey && ak && ak.text) { sendAsk(k); return; }
     if (e.shiftKey) { if (calcRes.some((r) => r.kind === "calc" || r.kind === "stale")) applyAllCalc(); return; }
     const i = lineAt(ta.selectionStart);
     if (calcRes[i] && (calcRes[i].kind === "calc" || calcRes[i].kind === "stale")) applyCalc(i);
@@ -814,7 +858,6 @@ function closeSheet() {
   $("#sheet-back").hidden = true;
   sheetOpen = null;
   if (was === "ai-sheet" && aiCtl) aiCtl.abort();
-  if (was === "ask-sheet" && askCtl) askCtl.abort();
   if (was === "more-sheet") cleanupAudio();
 }
 $("#sheet-back").addEventListener("click", closeSheet);
@@ -1068,75 +1111,113 @@ function startListening() {
 $("#btn-mic").addEventListener("click", () => { if (isListening()) stopListening(); else startListening(); });
 $("#listen-stop").addEventListener("click", stopListening);
 
-// ======================= @AI: 메모 안에서 묻고 시키기
-let askCtl = null, askCtx = null, askOut = "";
+// ======================= @AI: 메모 안에서 시키면, 창 없이 그 자리에 'AI 수정본'이 뜬다 → 적용 / 되돌리기
+// asking: 답을 기다리는 중 { memo, i, line, ctl }
+// pend: 아직 고르지 않은 수정본. 메모 = before + (수정본) + after. 앞뒤가 그대로인 동안만 살아 있다
+let asking = null, pend = null;
+const aiReady = () => Boolean(pickFor("@"));
 function askWho() { const p = pickFor("@"); return p ? shortLabel(p.provider) : "키 필요"; }
-function cleanAnswer(t) {
-  let x = String(t || "").trim();
-  const fence = /^```[\w-]*\n([\s\S]*?)\n```$/.exec(x);
-  if (fence) x = fence[1].trim();
-  return x.replace(/\*\*(.+?)\*\*/g, "$1");
+const askLine = (a) => (lines[a.i] === a.line ? a.i : lines.indexOf(a.line));
+function pendRange() { return pend && pend.memo === cur ? [pend.before.length, ta.value.length - pend.after.length] : null; }
+function checkPend() {
+  if (!pend) return;
+  const v = ta.value;
+  if (pend.memo !== cur || v.length < pend.before.length + pend.after.length || !v.startsWith(pend.before) || !v.endsWith(pend.after)) pend = null;
 }
-async function runAsk(i) {
+function paintAi() { renderMirror(); renderSuggest(); }
+// 포커스가 메모 칸에 있으면 되돌리기(Ctrl+Z)가 되는 입력으로, 아니면 키보드를 띄우지 않고 바로 바꾼다
+const putText = (start, end, text) => replaceRange(start, end, text, { focus: document.activeElement === ta });
+function sendAsk(i) {
   const line = lines[i] || "";
   const ai = parseAiLine(line);
   if (!ai || !ai.text) return;
-  if (askCtl) askCtl.abort();
-  const memoText = lines.filter((l, k) => k !== i && !/^\s*@/.test(l)).join("\n");
-  askCtx = { memo: cur, line, i };
-  askOut = "";
-  $("#ask-q").textContent = line.trim();
-  $("#ask-result").hidden = true;
-  $("#ask-done").hidden = true;
-  $("#ask-retry").hidden = true;
-  openSheet("ask-sheet");
   const pick = pickFor("@");
-  const using = $("#ask-using");
-  using.replaceChildren();
-  const change = el("button", "link", pick ? "바꾸기" : "설정에서 키 넣기");
-  change.type = "button";
-  change.addEventListener("click", goSettings);
-  using.append(pick ? `${shortLabel(pick.provider)} · ${pick.model} ` : "AI 회사 키가 아직 없어요. ", change);
-  if (!pick) { say($("#ask-msg"), "설정 → AI 연결에서 키를 넣으면 @로 무엇이든 물어볼 수 있어요.", "err"); return; }
-  const ctl = new AbortController();
-  askCtl = ctl;
-  $("#ask-stop").hidden = false;
-  say($("#ask-msg"), "생각하는 중…");
-  try {
-    const out = await complete(pick.provider, cfg(pick.provider), pick.model, buildAskPrompt(ai, memoText, new Date()), ctl.signal, { json: false });
-    if (askCtl !== ctl) return;
-    askOut = cleanAnswer(out);
-    $("#ask-result").textContent = askOut;
-    $("#ask-result").hidden = false;
-    $("#ask-done").hidden = false;
-    say($("#ask-msg"), "");
-  } catch (e) {
-    if (askCtl === ctl) say($("#ask-msg"), (e && e.message) || "답을 받지 못했어요.", e && e.code === "cancelled" ? "" : "err");
-  } finally {
-    if (askCtl === ctl) { askCtl = null; $("#ask-stop").hidden = true; $("#ask-retry").hidden = false; }
+  if (!pick) { toast("AI 회사 키를 넣으면 @로 시킬 수 있어요", { label: "설정", run: goSettings }); return; }
+  if (pend) acceptPend();
+  if (asking) asking.ctl.abort();
+  $("#toast").hidden = true; // 앞의 오류 알림은 치운다
+  const memoText = lines.filter((l, k) => k >= fmEnd && k !== i && !/^\s*@/.test(l)).join("\n");
+  const a = asking = { memo: cur, i, line, ctl: new AbortController() };
+  paintAi();
+  complete(pick.provider, cfg(pick.provider), pick.model, buildAskPrompt(ai, memoText, new Date()), a.ctl.signal, { json: false })
+    .then((out) => {
+      if (asking !== a) return;
+      asking = null;
+      const ans = readAnswer(out, ai);
+      if (!ans.text) throw new Error("AI 답이 비어 있어요. 다시 보내 보세요.");
+      placeAnswer(a, ans);
+    })
+    .catch((e) => {
+      if (asking === a) asking = null;
+      if (a.ctl.signal.aborted || (e && e.code === "cancelled")) { paintAi(); return; }
+      paintAi();
+      toast((e && e.message) || "AI 답을 받지 못했어요", { label: "다시", run: () => { const k = askLine(a); if (a.memo === cur && k >= 0) sendAsk(k); } });
+    });
+}
+function placeAnswer(a, ans) {
+  if (a.memo !== cur) return;
+  const i = askLine(a);
+  if (i < 0) { paintAi(); toast("@줄이 없어져서 답을 넣지 못했어요", { label: "복사", run: () => copyText(ans.text) }); return; }
+  const orig = ta.value, ls = lineStart(i), end = ls + lines[i].length;
+  if (ans.mode === "edit") {
+    // 메모 전체를 고친 글로 (맨 위 --- 머리말은 그대로 둔다)
+    const head = orig.slice(0, lineStart(fmEnd));
+    pend = { memo: cur, orig, caret: end, before: head, after: "", seen: new Set(orig.split("\n")), at: Date.now() };
+    putText(head.length, orig.length, ans.text);
+  } else {
+    // @줄 자리에 답을 넣는다
+    pend = { memo: cur, orig, caret: end, before: orig.slice(0, ls), after: orig.slice(end), seen: null, at: Date.now() };
+    putText(ls, end, ans.text);
   }
+  checkPend();
+  const r = pendRange();
+  if (r && document.activeElement === ta) ta.setSelectionRange(r[1], r[1]);
+  paintAi();
+  const first = mirror.querySelector(".aip");
+  if (first) first.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 }
-function askPlace(mode) {
-  if (!askCtx || !askOut) return;
-  if (askCtx.memo !== cur) { closeSheet(); toast("다른 메모를 열어서 넣지 못했어요. 복사해서 붙여 주세요."); return; }
-  let i = lines[askCtx.i] === askCtx.line ? askCtx.i : lines.indexOf(askCtx.line);
-  const ls = i >= 0 ? lineStart(i) : ta.value.length;
-  const len = i >= 0 ? askCtx.line.length : 0;
-  if (mode === "below" || i < 0) replaceRange(ls + len, ls + len, `${i >= 0 || ta.value ? "\n" : ""}${askOut}`, { focus: false });
-  else replaceRange(ls, ls + len, askOut, { focus: false });
-  closeSheet();
-  toast(mode === "below" ? "답을 아래에 넣었어요" : "@줄을 답으로 바꿨어요");
+function acceptPend() {
+  if (!pend) return;
+  pend = null;
+  paintAi();
 }
-$("#ask-insert").addEventListener("click", () => askPlace("below"));
-$("#ask-replace").addEventListener("click", () => askPlace("replace"));
-$("#ask-copy").addEventListener("click", () => copyText(askOut));
-$("#ask-stop").addEventListener("click", () => { if (askCtl) askCtl.abort(); });
-$("#ask-close").addEventListener("click", closeSheet);
-$("#ask-retry").addEventListener("click", () => {
-  if (!askCtx || askCtx.memo !== cur) return;
-  const i = lines[askCtx.i] === askCtx.line ? askCtx.i : lines.indexOf(askCtx.line);
-  if (i >= 0) runAsk(i);
-});
+function revertPend() {
+  if (!pendRange()) { pend = null; return; }
+  const p = pend;
+  pend = null;
+  const v = ta.value;
+  let x = 0;
+  while (x < v.length && x < p.orig.length && v[x] === p.orig[x]) x++;
+  let y = 0;
+  while (y < v.length - x && y < p.orig.length - x && v[v.length - 1 - y] === p.orig[p.orig.length - 1 - y]) y++;
+  putText(x, v.length - y, p.orig.slice(x, p.orig.length - y));
+  if (document.activeElement === ta) ta.setSelectionRange(p.caret, p.caret);
+  paintAi();
+}
+function retryPend() {
+  if (!pend) return;
+  const caret = pend.caret;
+  revertPend();
+  const i = lineAt(caret);
+  if (parseAiLine(lines[i] || "")) sendAsk(i);
+}
+function stopAsk() { if (asking) { asking.ctl.abort(); asking = null; paintAi(); } }
+// 제안 줄 맨 앞: 기다리는 중이면 [멈추기], 수정본이 있으면 [적용] [되돌리기] [다시]
+function aiBar() {
+  if (asking && asking.memo === cur) {
+    return [el("span", "chip-note busy", "✦ AI가 쓰는 중…"), chip("멈추기", "", stopAsk, false)];
+  }
+  if (!pendRange()) return [];
+  const r = pendRange(), block = ta.value.slice(r[0], r[1]).split("\n");
+  const changed = pend.seen ? block.filter((l) => l.trim() && !pend.seen.has(l)).length : 0;
+  const note = pend.seen ? (changed ? `✦ AI 수정본 · ${changed}줄 바뀜` : "✦ AI 수정본 · 바뀐 곳 없음") : "✦ AI 수정본";
+  return [
+    el("span", "chip-note", note),
+    chip("적용", "primary", acceptPend),
+    chip("되돌리기", "", revertPend),
+    chip("다시", "", retryPend),
+  ];
+}
 
 // ======================= AI 정리
 let aiTpl = lsGet("quickmemo.template") || TEMPLATES[0].name;

@@ -263,9 +263,21 @@ export function nowText(d) {
   return `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일 ${DOW_FULL[d.getDay()]} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 // ai: parseAiLine 결과, memo: @줄을 뺀 메모
+// 답은 메모의 @줄 자리에 바로 들어간다. 메모 전체를 고치는 일이면 고친 메모 전체를 받아 바꿔 보여 준다
+export const EDIT_MARK = "[전체 수정]";
 export function buildAskPrompt(ai, memo, now) {
-  const ask = ai.preset ? ai.preset.ask.replace("{arg}", ai.arg || ai.preset.arg || "").trim() : ai.text;
+  const p = ai.preset;
+  let ask = p ? p.ask.replace("{arg}", ai.arg || p.arg || "").trim() : ai.text;
+  if (p && ai.arg && !p.ask.includes("{arg}")) ask += `\n덧붙인 요청: ${ai.arg}`;
   const m = String(memo || "").trim();
+  const how = p
+    ? p.mode === "edit"
+      ? ["- 고친 메모 전체만 쓴다. 메모에 없던 설명이나 덧붙이는 말은 쓰지 않는다."]
+      : ["- 메모의 @줄 자리에 들어갈 내용만 쓴다."]
+    : [
+      `- 요청이 메모 전체를 고치는 일(고쳐 쓰기, 말투 바꾸기, 줄이기, 번역 등)이면 첫 줄에 ${EDIT_MARK}이라고만 쓰고, 다음 줄부터 고친 메모 전체를 쓴다.`,
+      "- 그 밖의 요청(질문, 새로 쓰기, 뽑아내기 등)이면 메모의 @줄 자리에 들어갈 내용만 쓴다.",
+    ];
   return [
     "너는 메모 앱 '퀵메모' 안의 비서다. 사용자가 메모를 쓰다가 '@'로 시킨 일을 한다.",
     `지금: ${nowText(now)} (한국 시간)`,
@@ -273,6 +285,7 @@ export function buildAskPrompt(ai, memo, now) {
     "규칙",
     "- 결과만 쓴다. 인사, '물론이죠' 같은 말, 요청을 되풀이하는 말, 끝인사는 쓰지 않는다.",
     "- 메모에 바로 붙여 넣을 수 있게 짧고 깔끔하게 쓴다. 굵게(**), 제목(#) 같은 꾸밈은 쓰지 않고, 목록은 '- '로 쓴다.",
+    ...how,
     "- 따로 말이 없으면 한국어로 답한다.",
     "- 모르는 사실은 지어내지 않는다. 오늘 날씨, 시세처럼 지금 알 수 없는 정보는 알 수 없다고 짧게 말한다.",
     "",
@@ -282,4 +295,17 @@ export function buildAskPrompt(ai, memo, now) {
     "[요청]",
     ask,
   ].join("\n");
+}
+// AI 답 → { mode: "add" | "edit", text }
+function tidy(t) {
+  let x = String(t || "").replace(/\r\n?/g, "\n").trim();
+  const fence = /^```[\w-]*\n([\s\S]*?)\n?```$/.exec(x);
+  if (fence) x = fence[1].trim();
+  return x.replace(/\*\*(.+?)\*\*/g, "$1").replace(/[ \t]+$/gm, "");
+}
+export function readAnswer(out, ai) {
+  let x = tidy(out), mode = ai && ai.preset ? ai.preset.mode || "add" : "add";
+  const mark = /^\[\s*전체\s*수정\s*\]\s*/.exec(x);
+  if (mark) { x = tidy(x.slice(mark[0].length)); mode = "edit"; }
+  return { mode, text: x };
 }

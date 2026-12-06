@@ -1,5 +1,5 @@
 // 퀵메모 — 앱 껍데기만 저장해 두고(오프라인에서도 열림), AI 회사로 가는 요청은 건드리지 않는다
-const CACHE = "quickmemo-v4";
+const CACHE = "quickmemo-v5";
 const SHELL = [
   "./", "./index.html", "./manifest.webmanifest", "./icon.svg", "./icon-192.png", "./icon-512.png",
   "./js/app.js", "./js/calc.js", "./js/dates.js", "./js/words.js", "./js/ai.js", "./js/store.js", "./js/smart.js", "./js/native.js",
