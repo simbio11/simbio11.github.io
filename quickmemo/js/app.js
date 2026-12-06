@@ -1,5 +1,5 @@
 // 퀵메모 화면 — 메모장, 목록, 설정. 엔진(계산·날짜·단어·AI·저장)을 화면에 잇는다.
-import { analyzeMemo, applyToLine } from "./calc.js";
+import { analyzeMemo, applyToLine, selectionStats } from "./calc.js";
 import { findDates, dateLabel, dateTag, dateGhost, eventTitle, googleCalendarUrl } from "./dates.js";
 import { detectLine, parseAiLine, AI_PRESETS, slashMatches, tagsOf, todoCount, continueList } from "./smart.js";
 import { buildVocab, suggest, currentWord } from "./words.js";
@@ -145,7 +145,8 @@ function ghostFor(i) {
   const parts = [];
   let warn = false;
   const c = calcRes[i] || { kind: "none" };
-  if (c.kind === "calc") parts.push(`= ${c.text}`);
+  if (c.kind === "calc") parts.push(`= ${c.text}${c.note ? ` (${c.note})` : ""}`);
+  if (c.kind === "info") parts.push(`= ${c.text}`);
   if (c.kind === "stale") { parts.push(`→ = ${c.text}`); warn = true; }
   const sm = smartRes[i];
   if (sm && sm.ghost) { parts.push(sm.ghost); if (sm.warn) warn = true; }
@@ -257,15 +258,25 @@ function renderSuggest() {
   }
   // 2) @AI 줄
   if (!completing && sm.ai && sm.ai.text) chips.push(chip(`AI에게 보내기 · ${askWho()}`, "primary", () => runAsk(i)));
-  // 3) 이 줄의 계산
+  // 3) 여러 줄을 고르면 엑셀 아래 상태 줄처럼: 합계·평균·최대·최소·개수
+  const sel = collapsed ? null : selStats();
+  if (sel) {
+    chips.push(chip(`합계 ${sel.text.sum}`, "primary", () => copyText(sel.text.sum, "합계를 복사했어요")));
+    chips.push(chip(`평균 ${sel.text.avg}`, "", () => copyText(sel.text.avg, "평균을 복사했어요")));
+    chips.push(chip(`최대 ${sel.text.max}`, "", () => copyText(sel.text.max, "최댓값을 복사했어요")));
+    chips.push(chip(`최소 ${sel.text.min}`, "", () => copyText(sel.text.min, "최솟값을 복사했어요")));
+    chips.push(chip(`${sel.count}개`, "", () => copyText(String(sel.count), "개수를 복사했어요")));
+  }
+  // 4) 이 줄의 계산
   const c = calcRes[i];
-  if (c && c.kind === "calc") chips.push(chip(`= ${c.text} 적용`, "primary", () => applyCalc(i)));
+  if (c && c.kind === "calc") chips.push(chip(`= ${c.text} 적용${c.note ? ` (${c.note})` : ""}`, "primary", () => applyCalc(i)));
+  if (c && c.kind === "info") chips.push(chip(`${c.text} 복사`, "primary", () => copyText(c.text)));
   if (c && c.kind === "stale") chips.push(chip(`다시 계산 → ${c.text}`, "primary", () => applyCalc(i)));
   const pending = calcRes.filter((r) => r.kind === "calc" || r.kind === "stale").length;
   if (pending > 1) chips.push(chip(`계산 모두 적용 (${pending})`, "", applyAllCalc));
-  // 4) 단위·환율·시간·할 일·연락처·뽑기·링크
+  // 5) 단위·환율·시간·할 일·연락처·뽑기·링크
   for (const x of sm.chips) chips.push(chip(x.label, x.primary ? "primary" : "", () => runAct(i, x.act)));
-  // 5) 이 줄의 날짜
+  // 6) 이 줄의 날짜
   for (const r of dateRes[i] || []) {
     if (!tagAfter(i, r)) chips.push(chip(`${dateTag(r)} 붙이기`, "", () => addTag(i, r)));
     chips.push(chip(`캘린더 · ${dateLabel(effective(i, r))}`, "", () => openCal(i, r)));
@@ -389,6 +400,12 @@ function setText(next) {
   while (b < old.length - a && b < next.length - a && old[old.length - 1 - b] === next[next.length - 1 - b]) b++;
   replaceRange(a, old.length - b, next.slice(a, next.length - b));
 }
+// 고른 줄들(줄 일부만 걸쳐도 그 줄 전체)의 계산 값
+function selStats() {
+  const a = lineAt(ta.selectionStart), b = lineAt(Math.max(ta.selectionStart, ta.selectionEnd - 1));
+  if (b <= a) return null;
+  return selectionStats(calcRes.slice(a, b + 1));
+}
 function applyCalc(i) {
   const r = calcRes[i];
   if (!r || (r.kind !== "calc" && r.kind !== "stale")) return;
@@ -477,8 +494,10 @@ function flushSave() {
   dirty = false;
   return saveMemo(cur)
     .catch(() => say($("#memo-msg"), "저장하지 못했어요. 브라우저 저장 공간을 확인해 주세요.", "err"))
-    .then(renderMeta);
+    .then(() => { renderMeta(); refreshSide(); });
 }
+// 넓은 화면에서 옆에 늘 보이는 목록을 새로 그린다
+function refreshSide() { if (wide && !$("#view-list").hidden) renderList(); }
 async function saveMemo(m) {
   const idx = all.findIndex((x) => x.id === m.id);
   if (!m.body.trim() && !(m.audioIds && m.audioIds.length)) {
@@ -552,17 +571,20 @@ function showMemo(m, { caretEnd = true } = {}) {
   renderMeta();
   say($("#memo-msg"), "");
   $("#try").hidden = all.some((x) => x.body.trim()) || Boolean(m.body.trim());
+  refreshSide();
 }
 function openMemo(m) {
   flushSave();
   showMemo(m);
   selectTab("memo");
 }
-$("#btn-new").addEventListener("click", () => {
+function newMemo() {
   flushSave();
   if (cur.body.trim() || cur.audioIds.length) showMemo(blankMemo());
+  selectTab("memo");
   ta.focus();
-});
+}
+$("#btn-new").addEventListener("click", newMemo);
 $("#btn-prev").addEventListener("click", () => {
   flushSave();
   const prev = all.filter((m) => m.id !== cur.id).sort((a, b) => b.updatedAt - a.updatedAt)[0];
@@ -584,6 +606,17 @@ const FEATURES = [
   "회식 12만원 4명이서",
   "39000원 20% 할인",
   "견적 100만 부가세 포함",
+  "",
+  "삼겹살, 밥 등 5만",
+  "숙박 2박 × 6만",
+  "술 7만 (현금)",
+  "합계",
+  "평균",
+  "합계 4명이서 천원 단위 올림",
+  "",
+  "5만에서 7만으로 몇 %",
+  "대출 1억 4% 30년",
+  "반올림(12345, -3)",
   "30평은 몇 ㎡",
   "호텔 120달러 얼마",
   "1시간 30분 + 45분",
@@ -612,10 +645,12 @@ $("#try-features2").addEventListener("click", tryFeatures);
 // ======================= 탭
 const TABS = ["memo", "list", "set"];
 function selectTab(which) {
+  if (wide && which === "list") which = "memo"; // 넓은 화면은 목록이 늘 옆에 있다
   for (const t of TABS) {
     $(`#tab-${t}`).setAttribute("aria-selected", String(t === which));
-    $(`#view-${t}`).hidden = t !== which;
+    $(`#view-${t}`).hidden = t !== which && !(wide && t === "list" && which === "memo");
   }
+  if (wide && which === "memo") renderList();
   if (which !== "memo") flushSave();
   else renderMirror();
   if (which === "list") renderList();
@@ -624,6 +659,62 @@ function selectTab(which) {
   window.scrollTo(0, 0);
 }
 for (const t of TABS) $(`#tab-${t}`).addEventListener("click", () => selectTab(t));
+
+// ======================= 넓은 화면(컴퓨터): 왼쪽에 목록, 오른쪽에 메모
+const wideMq = matchMedia("(min-width: 900px)");
+let wide = wideMq.matches;
+function applyLayout() {
+  wide = wideMq.matches;
+  document.body.classList.toggle("wide", wide);
+  $("#tab-list").hidden = wide;
+  const now = TABS.find((t) => $(`#tab-${t}`).getAttribute("aria-selected") === "true") || "memo";
+  selectTab(now);
+}
+wideMq.addEventListener("change", applyLayout);
+document.body.classList.toggle("wide", wide);
+$("#tab-list").hidden = wide;
+
+// 목록에서 위·아래 메모로 (Alt + ↑/↓)
+let listOrder = [];
+function stepMemo(d) {
+  if (!listOrder.length) return;
+  flushSave();
+  const k = listOrder.findIndex((m) => m.id === cur.id);
+  const next = listOrder[k < 0 ? (d > 0 ? 0 : listOrder.length - 1) : Math.min(listOrder.length - 1, Math.max(0, k + d))];
+  if (next && next.id !== cur.id) openMemo(next);
+}
+
+// ======================= 단축키 (컴퓨터)
+const KEYS_HELP = [
+  ["Ctrl + N", "새 메모 (웹에서는 Alt + N)"],
+  ["Ctrl + S", "지금 저장"],
+  ["Ctrl + F", "메모 찾기 (넓은 화면)"],
+  ["Tab", "첫 번째 제안 받기"],
+  ["Ctrl + Enter", "이 줄 계산 적용"],
+  ["Ctrl + Shift + Enter", "계산 모두 적용"],
+  ["Alt + ↑ / ↓", "위·아래 메모로"],
+  ["Esc", "창 닫기 · 찾기에서 메모로"],
+];
+$("#keys").replaceChildren(...KEYS_HELP.flatMap(([k, d]) => [el("dt", "", native.platform === "darwin" ? k.replace(/Ctrl/g, "⌘").replace(/Alt/g, "⌥") : k), el("dd", "", d)]));
+if (native.hotkey) $("#keys").prepend(el("dt", "", native.hotkey), el("dd", "", "어디서든 새 메모 (퀵메모가 켜져 있을 때)"));
+$("#keys-panel").hidden = native.is;
+document.addEventListener("keydown", (e) => {
+  if (e.isComposing || e.defaultPrevented) return;
+  const mod = e.ctrlKey || e.metaKey;
+  const code = e.code;
+  if (mod && !e.altKey && !e.shiftKey && code === "KeyS") { e.preventDefault(); dirty = true; flushSave().then(() => toast("저장했어요")); return; }
+  if ((mod && native.desktop && !e.shiftKey && code === "KeyN") || (e.altKey && !mod && code === "KeyN")) { e.preventDefault(); newMemo(); return; }
+  if (mod && !e.altKey && !e.shiftKey && code === "KeyF" && wide && !sheetOpen) { e.preventDefault(); $("#search").focus(); $("#search").select(); return; }
+  if (mod && e.key === "Enter" && document.activeElement === ta) {
+    e.preventDefault();
+    if (e.shiftKey) { if (calcRes.some((r) => r.kind === "calc" || r.kind === "stale")) applyAllCalc(); return; }
+    const i = lineAt(ta.selectionStart);
+    if (calcRes[i] && (calcRes[i].kind === "calc" || calcRes[i].kind === "stale")) applyCalc(i);
+    return;
+  }
+  if (e.altKey && !mod && (e.key === "ArrowUp" || e.key === "ArrowDown") && wide && !sheetOpen) { e.preventDefault(); stepMemo(e.key === "ArrowUp" ? -1 : 1); return; }
+  if (e.key === "Escape" && document.activeElement === $("#search") && !sheetOpen) { e.preventDefault(); ta.focus(); }
+});
 
 // ======================= 목록·검색
 function deleteWithUndo(m) {
@@ -673,10 +764,12 @@ function renderList() {
   renderTagFilter(have);
   const items = have.filter((m) => terms.every((t) => m.body.toLowerCase().includes(t)) && (!listTag || tagsOf(m.body).includes(listTag)))
     .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || b.updatedAt - a.updatedAt);
+  listOrder = items;
   const box = $("#list");
   box.replaceChildren();
   for (const m of items) {
     const card = el("div", "card");
+    if (cur && m.id === cur.id) card.setAttribute("aria-current", "true");
     const open = el("button", "open");
     open.type = "button";
     open.append(el("span", "t", titleOf(m.body)));
@@ -778,7 +871,7 @@ $("#cal-go").addEventListener("click", () => {
   if (!p) { $("#cal-date").focus(); return; }
   const title = $("#cal-title").value.trim() || "일정";
   if (native.has("calendar")) native.calendar(title, p).catch(() => openUrl(googleCalendarUrl(title, p)));
-  else window.open(googleCalendarUrl(title, p), "_blank", "noopener");
+  else openUrl(googleCalendarUrl(title, p));
   tagLine(p);
   closeSheet();
   toast(native.has("calendar") ? "캘린더에서 [저장]을 누르면 끝나요" : "구글 캘린더에서 [저장]을 누르면 끝나요");
@@ -792,7 +885,7 @@ async function remindAt(i, r) {
   try {
     await native.remind(eventTitle(lines[i], r), at, cur.id);
     flushSave();
-    toast(`${dateLabel({ date: at, hasTime: true })}에 알려 드릴게요`);
+    toast(`${dateLabel({ date: at, hasTime: true })}에 알려 드릴게요${native.desktop ? " (퀵메모가 켜져 있으면 창을 닫아도 알려요)" : ""}`);
   } catch (err) { toast((err && err.message) || "알림을 맞추지 못했어요"); }
 }
 // 위젯·공유·알림으로 앱이 열렸을 때
@@ -893,6 +986,14 @@ async function startNativeSpeech() {
 }
 function startBrowser() {
   if (native.has("speech")) { startNativeSpeech(); return; }
+  if (native.desktop) {
+    // 컴퓨터 앱 화면은 브라우저 음성 인식이 없다 → 운영체제 받아쓰기를 안내
+    ta.focus();
+    micError(native.platform === "darwin"
+      ? "Mac 받아쓰기를 쓰세요: 메모 칸에서 Fn(🌐) 키를 두 번 누르면 말한 대로 들어가요. 또는 설정 → 말로 입력에서 녹음 방식(OpenAI·Gemini 키)을 고르세요."
+      : "Windows 받아쓰기를 쓰세요: 메모 칸에서 Win + H 를 누르면 말한 대로 들어가요. 또는 설정 → 말로 입력에서 녹음 방식(OpenAI·Gemini 키)을 고르세요.");
+    return;
+  }
   if (!SR) { micError("이 브라우저는 받아쓰기를 지원하지 않아요. 휴대폰 Chrome에서 열거나, 설정 → 말로 입력에서 녹음 방식으로 바꿔 주세요. 키보드의 마이크 버튼으로 말해도 돼요."); return; }
   recog = new SR();
   recog.lang = "ko-KR"; recog.continuous = true; recog.interimResults = true;
@@ -1430,6 +1531,7 @@ async function init() {
   try { all = (await memos.all()) || []; } catch { all = []; say($("#memo-msg"), "브라우저 저장 공간을 열지 못했어요. 시크릿 창이면 일반 창에서 열어 주세요.", "err"); }
   for (const m of all) if (!m.audioIds) m.audioIds = [];
   showMemo(blankMemo());
+  if (wide) selectTab("memo"); // 넓은 화면: 목록을 옆에 펼친다
   if (canFolder) { try { folder = (await kv.get("folder")) || null; } catch { folder = null; } }
   audio.prune(30).catch(() => {});
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
@@ -1439,6 +1541,18 @@ async function init() {
   // 다른 앱에서 [공유 → 퀵메모]로 보낸 글
   const shared = [q.get("title"), q.get("text"), q.get("url")].filter(Boolean).join("\n").trim();
   if (shared) { history.replaceState(null, "", location.pathname); setText(shared + "\n"); toast("공유받은 내용으로 새 메모를 만들었어요"); }
+  if (native.desktop) {
+    $("#list-hint").textContent = "메모는 이 컴퓨터의 퀵메모 앱에만 있어요. 설정 → 저장에서 백업 파일을 만들어 다른 기기로 옮길 수 있어요.";
+    $("#stt-browser-label").innerHTML = native.platform === "darwin"
+      ? "Mac 받아쓰기 <small>무료. 메모 칸에서 Fn(🌐) 키를 두 번 누르면 돼요.</small>"
+      : "Windows 받아쓰기 <small>무료. 메모 칸에서 Win + H 를 누르면 돼요.</small>";
+    document.addEventListener("click", (e) => {
+      const a = e.target.closest && e.target.closest("a[href]");
+      if (!a || !/^(https?:|mailto:|tel:)/i.test(a.getAttribute("href") || "")) return;
+      e.preventDefault();
+      openUrl(a.href);
+    });
+  }
   if (native.is) {
     // 앱: 백업 파일은 메신저 등으로 받으면 종류가 흐릿하게 붙는다 → 아무 파일이나 고르게 하고 내용으로 확인
     $("#restore-file").removeAttribute("accept");
@@ -1455,7 +1569,7 @@ async function init() {
   const started = await native.init({ onAction: nativeAction, onBack: nativeBack });
   if (shared || started) return;
   if (q.has("voice")) startListening();
-  else if (native.is) focusEditor(); // 앱은 열자마자 바로 쓸 수 있게
+  else if (native.is || native.desktop) focusEditor(); // 앱은 열자마자 바로 쓸 수 있게
   else if (matchMedia("(pointer: fine)").matches) ta.focus();
 }
 init();

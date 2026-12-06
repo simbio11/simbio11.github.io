@@ -304,7 +304,7 @@ export const SLASH = [
   { key: "목록", desc: "글머리표", make: () => "- " },
   { key: "구분선", desc: "구분선", make: () => "———" },
   { key: "표", desc: "표 틀", make: () => "| 항목 | 내용 |\n| --- | --- |\n|  |  |" },
-  { key: "가계부", desc: "가계부 틀", make: (now) => `${now.getMonth() + 1}월 가계부\n수입 0\n월세 0\n식비 0\n교통 0\n합계` },
+  { key: "가계부", desc: "가계부 틀", make: (now) => `${now.getMonth() + 1}월 가계부\n수입 = 0\n월세 0\n식비 0\n교통 0\n합계\n남는 돈 = 수입 - 합계` },
   { key: "회의", desc: "회의 메모 틀", make: (now) => `회의 ${ymdDow(now)}\n참석: \n안건: \n결정: \n- [ ] ` },
   { key: "장보기", desc: "장보기 목록 틀", make: () => "장보기\n- [ ] \n- [ ] \n- [ ] " },
 ];

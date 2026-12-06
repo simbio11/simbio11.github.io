@@ -1,11 +1,13 @@
-// 퀵메모 안드로이드 앱 연결 — 앱(Capacitor) 안에서만 일하고, 웹(PWA)에서는 아무것도 하지 않는다.
-// 앱 쪽에는 QuickMemo(직접 만든 것: 위젯·공유·캘린더·링크·받아쓰기·복사·뒤로 가기)와 LocalNotifications(알림)가 있다.
+// 퀵메모 앱 연결 — 안드로이드 앱(Capacitor)과 컴퓨터 앱(Electron) 안에서만 일하고, 웹(PWA)에서는 아무것도 하지 않는다.
+// 안드로이드 앱 쪽에는 QuickMemo(직접 만든 것: 위젯·공유·캘린더·링크·받아쓰기·복사·뒤로 가기)와 LocalNotifications(알림)가 있다.
+// 컴퓨터 앱은 preload가 window.quickmemoDesktop을 넣어 준다 (링크 열기·알림·파일 저장·단축키로 새 메모).
 //
 // 앱이 화면에 넣어 주는 연결 코드는 플러그인을 window.Capacitor.Plugins 아래에 둔다.
 // (registerPlugin은 웹용 @capacitor/core 라이브러리에만 있어서, 그것 없이 쓰는 퀵메모에서는 Plugins를 직접 쓴다)
 
 const Cap = window.Capacitor;
 const isNative = Boolean(Cap && typeof Cap.isNativePlatform === "function" && Cap.isNativePlatform());
+const D = (!isNative && window.quickmemoDesktop) || null; // 컴퓨터 앱
 
 function plug(name) {
   if (!isNative) return null;
@@ -28,12 +30,12 @@ const hasMethod = (name, method) => {
 };
 
 const FEATURES = {
-  open: () => hasMethod("QuickMemo", "openUrl"),
+  open: () => (D ? typeof D.openExternal === "function" : hasMethod("QuickMemo", "openUrl")),
   calendar: () => hasMethod("QuickMemo", "addCalendarEvent"),
   widget: () => hasMethod("QuickMemo", "setWidgetData"),
-  remind: () => hasMethod("LocalNotifications", "schedule"),
+  remind: () => (D ? typeof D.remind === "function" : hasMethod("LocalNotifications", "schedule")),
   speech: () => hasMethod("QuickMemo", "speechStart"),
-  files: () => hasMethod("QuickMemo", "saveFile"),
+  files: () => (D ? typeof D.saveFile === "function" : hasMethod("QuickMemo", "saveFile")),
   share: () => hasMethod("QuickMemo", "shareText"),
   copy: () => hasMethod("QuickMemo", "copyText"),
   keyboard: () => hasMethod("QuickMemo", "showKeyboard"),
@@ -44,11 +46,22 @@ let speechState = null;
 
 export const native = {
   is: isNative,
-  has(feature) { return Boolean(isNative && FEATURES[feature] && FEATURES[feature]()); },
+  desktop: Boolean(D),
+  platform: D ? D.platform : isNative ? "android" : "web", // 컴퓨터 앱이면 win32 | darwin | linux
+  hotkey: D ? D.hotkey || "" : "",
+  has(feature) { return Boolean((isNative || D) && FEATURES[feature] && FEATURES[feature]()); },
 
   // 위젯 버튼·공유·알림을 눌러 앱이 열렸을 때 할 일을 onAction으로, 뒤로 가기 버튼은 onBack으로 넘긴다.
   // 앱이 처음 뜰 때 이미 할 일이 있었으면 true
   async init({ onAction, onBack }) {
+    if (D) {
+      if (typeof D.onAction === "function") D.onAction((a) => onAction(a));
+      try {
+        const a = typeof D.takeAction === "function" ? await D.takeAction() : null;
+        if (a) { onAction(a); return true; }
+      } catch { /* 없음 */ }
+      return false;
+    }
     if (!isNative) return false;
     let started = false;
     const qm = plug("QuickMemo");
@@ -74,7 +87,10 @@ export const native = {
     return started;
   },
 
-  async open(url) { await need("QuickMemo").openUrl({ url }); },
+  async open(url) {
+    if (D) { const r = await D.openExternal(url); if (r && r.error) throw new Error(r.error); return; }
+    await need("QuickMemo").openUrl({ url });
+  },
 
   // 휴대폰 캘린더 앱의 '일정 추가' 화면을 채워서 연다
   async calendar(title, r) {
@@ -87,6 +103,7 @@ export const native = {
 
   // 정한 시각에 휴대폰 알림
   async remind(title, at, memoId) {
+    if (D) { const r = await D.remind({ title, at: at.getTime(), memoId }); if (r && r.error) throw new Error(r.error); return; }
     const ln = need("LocalNotifications");
     let p = await ln.checkPermissions();
     if (p.display !== "granted") p = await ln.requestPermissions();
@@ -104,7 +121,10 @@ export const native = {
   },
 
   // 파일로 저장: 휴대폰 '파일' 화면에서 둘 곳을 고른다. { saved: true|false }
-  async saveFile(name, text, mime) { return need("QuickMemo").saveFile({ name, text, mime }); },
+  async saveFile(name, text, mime) {
+    if (D) return D.saveFile({ name, text });
+    return need("QuickMemo").saveFile({ name, text, mime });
+  },
   // 다른 앱으로 보내기 (카카오톡, 메일 등)
   async share(title, text) { await need("QuickMemo").shareText({ title, text }); },
   // 클립보드에 복사 (앱 화면에서는 웹 복사가 막힐 때가 있다)

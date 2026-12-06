@@ -1,0 +1,83 @@
+{
+  "name": "quickmemo-desktop",
+  "productName": "퀵메모",
+  "version": "1.0.0",
+  "description": "퀵메모 컴퓨터 앱 (Windows · Mac)",
+  "main": "main.js",
+  "private": true,
+  "author": "simbio11",
+  "license": "UNLICENSED",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/simbio11/simbio11.github.io.git"
+  },
+  "scripts": {
+    "web": "node scripts/copy-web.mjs",
+    "start": "npm run web && electron .",
+    "dist:win": "npm run web && electron-builder --win nsis portable --x64 --publish never",
+    "dist:mac": "npm run web && electron-builder --mac dmg --x64 --arm64 --publish never",
+    "dist:linux": "npm run web && electron-builder --linux AppImage --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "io.github.simbio11.quickmemo.desktop",
+    "productName": "퀵메모",
+    "executableName": "QuickMemo",
+    "copyright": "© simbio11",
+    "files": [
+      "main.js",
+      "preload.js",
+      "www/**/*",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "win": {
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "QuickMemo-Setup.${ext}",
+      "shortcutName": "퀵메모",
+      "uninstallDisplayName": "퀵메모",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "installerLanguages": [
+        "ko_KR"
+      ],
+      "language": "1042"
+    },
+    "portable": {
+      "artifactName": "QuickMemo-Portable.${ext}"
+    },
+    "mac": {
+      "category": "public.app-category.productivity",
+      "icon": "build/icon.png",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "artifactName": "QuickMemo-mac-${arch}.${ext}",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "말로 입력(녹음해서 받아쓰기)에 마이크를 써요."
+      }
+    },
+    "dmg": {
+      "artifactName": "QuickMemo-mac-${arch}.${ext}"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Office",
+      "artifactName": "QuickMemo-linux-${arch}.${ext}"
+    },
+    "publish": null
+  }
+}

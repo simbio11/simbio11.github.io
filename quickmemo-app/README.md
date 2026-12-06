@@ -13,7 +13,8 @@
 (`.github/workflows/quickmemo-android.yml`)가 APK와 AAB를 만들어 릴리스에 올려요.
 
 - 최신 APK: https://github.com/simbio11/simbio11.github.io/releases/latest/download/quickmemo.apk
-- 짧은 주소: https://simbio11.github.io/quickmemo-app/download/ (위 최신 APK로 바로 이어져요)
+- 받기 안내: https://simbio11.github.io/quickmemo-app/download/ (안드로이드는 바로 APK, 컴퓨터는 Windows·Mac 앱 안내)
+- 컴퓨터 앱: `quickmemo-desktop/` 참고
 - 시크릿이 없으면 서명 전 APK가 비공개 초안 릴리스로만 올라가요. 시크릿을 넣은 뒤 남은 초안은 지워도 돼요.
 
 ## 서명 키

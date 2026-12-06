@@ -163,6 +163,26 @@ audio { width: 100%; }
 
 .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(70px + env(safe-area-inset-bottom, 0px)); display: flex; gap: 12px; align-items: center; background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 14px; font-size: 0.88rem; width: max-content; max-width: calc(100% - 28px); z-index: 40; }
 .toast button { font: inherit; font-weight: 600; color: var(--bg); background: none; border: 0; text-decoration: underline; cursor: pointer; padding: 0; }
+
+/* 넓은 화면(컴퓨터): 왼쪽에 목록, 오른쪽에 메모. 시트는 가운데 창으로 */
+body.wide .wrap { max-width: 1280px; grid-template-columns: 300px minmax(0, 1fr); column-gap: 22px; align-items: start; }
+body.wide header { grid-column: 1 / -1; }
+body.wide #view-memo { grid-column: 2; grid-row: 2; }
+body.wide #view-list { grid-column: 1; grid-row: 2; position: sticky; top: 14px; max-height: calc(100vh - 140px); overflow: auto; align-content: start; padding: 2px 4px 2px 2px; }
+body.wide #view-set { grid-column: 1 / -1; width: 100%; max-width: 760px; justify-self: center; }
+body.wide .mirror { min-height: calc(100vh - 290px); }
+body.wide .list { gap: 6px; }
+body.wide .card { padding: 8px 8px 8px 12px; }
+body.wide .card .acts { flex-direction: column; }
+body.wide .card .acts .btn { padding: 2px 8px; font-size: 0.76rem; }
+.card[aria-current="true"] { border-color: var(--accent); background: var(--soft); }
+body.wide .sheet { top: 50%; bottom: auto; transform: translate(-50%, -50%); max-height: 84vh; border-radius: 18px; border-bottom: 1px solid var(--line); }
+body.wide .sheet .handle { display: none; }
+.keys { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; font-size: 0.88rem; }
+.keys dt { font-family: var(--mono); font-size: 0.8rem; white-space: nowrap; }
+.keys dd { margin: 0; color: var(--muted); }
+.get { display: flex; gap: 8px; flex-wrap: wrap; }
+.get a { text-decoration: none; }
 </style>
 </head>
 <body>
@@ -208,7 +228,7 @@ audio { width: 100%; }
     <div class="chips" id="tags" role="group" aria-label="태그로 거르기" hidden></div>
     <div class="list" id="list"></div>
     <div class="empty" id="list-empty">아직 메모가 없어요.</div>
-    <p class="hint" id="list-hint">메모는 이 휴대폰의 이 브라우저에만 있어요. 설정 → 저장에서 백업하거나 폴더에 함께 저장할 수 있어요.</p>
+    <p class="hint" id="list-hint">메모는 이 기기의 이 브라우저에만 있어요. 설정 → 저장에서 백업하거나 폴더에 함께 저장할 수 있어요.</p>
   </section>
 
   <!-- 설정 -->
@@ -217,7 +237,9 @@ audio { width: 100%; }
       <h2>이렇게 써 보세요</h2>
       <ul class="feature-list">
         <li>계산: <code>40 + 30</code> <code>320만 - 82.5만</code> <code>39000원 20% 할인</code> <code>회식 12만원 4명이서</code> <code>견적 100만 부가세 포함</code></li>
-        <li>변수와 합계: <code>월세 65만</code> 줄 아래에 <code>월세 × 12</code>, 금액 줄들 아래 <code>합계</code></li>
+        <li>변수와 합계: <code>월세 65만</code> 줄 아래에 <code>월세 × 12</code>, 금액 줄들 아래 <code>합계</code> (빈 줄까지 묶음, 회색 결과에 몇 줄인지 나와요)</li>
+        <li>엑셀처럼: <code>평균</code> <code>최대</code> <code>최소</code> <code>개수</code> <code>소계</code> <code>총계</code> <code>전체 평균</code>, 식에도 <code>합계 / 4</code> · 함수 <code>합(1, 2, 3)</code> <code>반올림(12345, -3)</code> <code>2^10</code> · 여러 줄을 고르면 합계·평균이 떠요</li>
+        <li>말로 계산: <code>5만은 20만의 몇 %</code> <code>5만에서 7만으로 몇 %</code> <code>천원 단위 올림</code> <code>대출 1억 4% 30년</code> <code>적금 월 50만 3% 12개월</code> <code>사과 3개 x 1500원</code></li>
         <li>날짜: <code>다음주 화요일 3시 치과</code> <code>내일 9시부터 6시까지</code> <code>크리스마스까지 며칠?</code> <code>3월 1일부터 100일</code></li>
         <li>단위·환율: <code>30평은 몇 ㎡</code> <code>65인치 cm</code> <code>70°F 섭씨</code> <code>호텔 120달러 얼마</code> <code>10만원 엔화로</code></li>
         <li>시간: <code>1시간 30분 + 45분</code> <code>시급 10030원 × 8시간</code>, 나이: <code>1990년생</code></li>
@@ -227,6 +249,18 @@ audio { width: 100%; }
         <li><code>@</code>로 AI에게: <code>@요약</code> <code>@할일</code> <code>@일정</code> <code>@번역 일본어</code> <code>@맞춤법</code> 또는 <code>@아무 질문</code></li>
       </ul>
       <div class="row"><button class="btn small" id="try-features">기능 둘러보기 메모 만들기</button></div>
+    </div>
+    <div class="panel" id="keys-panel">
+      <h2>단축키 (컴퓨터)</h2>
+      <dl class="keys" id="keys"></dl>
+    </div>
+    <div class="panel">
+      <h2>앱 받기</h2>
+      <p class="hint">휴대폰과 컴퓨터에 따로 설치해요. 메모는 기기마다 따로 저장되니, 옮길 땐 설정 → 저장의 백업 파일을 쓰세요.</p>
+      <div class="get">
+        <a class="btn small" href="https://simbio11.github.io/quickmemo-app/download/?stay" target="_blank" rel="noopener">안드로이드 · Windows · Mac 앱</a>
+        <a class="btn small" href="https://simbio11.github.io/quickmemo/" target="_blank" rel="noopener">웹에서 쓰기</a>
+      </div>
     </div>
     <div class="panel">
       <h2>AI 연결</h2>
