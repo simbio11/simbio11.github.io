@@ -742,11 +742,12 @@ document.addEventListener("keydown", (e) => {
   if (mod && !e.altKey && !e.shiftKey && code === "KeyS") { e.preventDefault(); dirty = true; flushSave().then(() => toast("저장했어요")); return; }
   if ((mod && native.desktop && !e.shiftKey && code === "KeyN") || (e.altKey && !mod && code === "KeyN")) { e.preventDefault(); newMemo(); return; }
   if (mod && !e.altKey && !e.shiftKey && code === "KeyF" && wide && !sheetOpen) { e.preventDefault(); $("#search").focus(); $("#search").select(); return; }
-  if (pendRange() && !sheetOpen && $("#view-memo").hidden === false) {
+  const typingElsewhere = document.activeElement !== ta && /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || "");
+  if (pendRange() && !sheetOpen && !typingElsewhere && !$("#view-memo").hidden) {
     if (mod && e.key === "Enter") { e.preventDefault(); acceptPend(); return; }
     if (e.key === "Escape") { e.preventDefault(); revertPend(); return; }
   }
-  if (e.key === "Escape" && asking && asking.memo === cur && !sheetOpen) { e.preventDefault(); stopAsk(); return; }
+  if (e.key === "Escape" && asking && asking.memo === cur && !sheetOpen && !typingElsewhere) { e.preventDefault(); stopAsk(); return; }
   if (mod && e.key === "Enter" && document.activeElement === ta) {
     e.preventDefault();
     const k = lineAt(ta.selectionStart), ak = parseAiLine(lines[k] || "");
