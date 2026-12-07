@@ -1,0 +1,17 @@
+{
+  "appId": "io.github.simbio11.quickmemo",
+  "appName": "Mneme",
+  "webDir": "../mneme",
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "SystemBars": {
+      "initialViewportFitValueHint": "cover"
+    },
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_mneme",
+      "iconColor": "#2C5191"
+    }
+  }
+}

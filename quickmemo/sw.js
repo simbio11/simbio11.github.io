@@ -1,33 +1,8 @@
-// 퀵메모 — 앱 껍데기만 저장해 두고(오프라인에서도 열림), AI 회사로 가는 요청은 건드리지 않는다
-const CACHE = "quickmemo-v6";
-const SHELL = [
-  "./", "./index.html", "./manifest.webmanifest", "./icon.svg", "./icon-192.png", "./icon-512.png",
-  "./js/app.js", "./js/calc.js", "./js/dates.js", "./js/words.js", "./js/ai.js", "./js/store.js", "./js/smart.js", "./js/native.js",
-];
-
-self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
-});
-
+// 퀵메모 → Mneme: 예전 주소의 서비스 워커를 스스로 지우고, 열려 있던 화면을 새 주소로 보낸다
+self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => {
-  e.waitUntil(
-    caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith("quickmemo-") && k !== CACHE).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim())
-  );
-});
-
-// 같은 주소의 GET만: 먼저 새로 받고(업데이트가 바로 보이게), 안 되면 저장해 둔 것
-self.addEventListener("fetch", (e) => {
-  const req = e.request;
-  const url = new URL(req.url);
-  if (req.method !== "GET" || url.origin !== self.location.origin) return;
-  e.respondWith(
-    fetch(req)
-      .then((res) => {
-        if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
-        return res;
-      })
-      .catch(() => caches.match(req, { ignoreSearch: true }).then((r) => r || caches.match("./index.html")))
-  );
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith("quickmemo-")).map((k) => caches.delete(k))))
+    .then(() => self.registration.unregister())
+    .then(() => self.clients.matchAll({ type: "window" }))
+    .then((cs) => cs.forEach((c) => { const u = new URL(c.url); c.navigate(new URL("../mneme/" + u.search + u.hash, self.registration.scope).href); })));
 });

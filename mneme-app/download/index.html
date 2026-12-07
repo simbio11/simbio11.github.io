@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mneme 받기</title>
+<meta name="theme-color" content="#f4f1ea" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#11141b" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="../../mneme/favicon-64.png" type="image/png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600&text=Mneme&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@600&display=swap">
+<style>
+  /* Mneme 테마: 상아색 종이, 먹색 글씨, 청금석 파랑 (앱 화면과 같은 색) */
+  :root { --bg: #f4f1ea; --surface: #fffdf8; --ink: #1c2029; --muted: #5c606c; --line: #ddd6c8; --accent: #2c5191; --accent-ink: #fff; color-scheme: light;
+    --meander: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M0 11.25H12M0 .75H12M1.5 11.25V3.25h9v5.5h-6v-3h3' fill='none' stroke='%23000' stroke-width='1.5'/%3E%3C/svg%3E"); }
+  @media (prefers-color-scheme: dark) { :root { --bg: #11141b; --surface: #181c25; --ink: #ebe6da; --muted: #a09d95; --line: #2c303a; --accent: #93acdf; --accent-ink: #10131a; color-scheme: dark; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.6 "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif; }
+  main { max-width: 640px; margin: 0 auto; padding: 32px 16px 48px; display: grid; gap: 14px; }
+  .brand { display: flex; align-items: center; gap: 14px; margin: 0; font-family: "Cinzel", "Trajan Pro", Georgia, "Times New Roman", serif; font-weight: 600; font-size: 2rem; letter-spacing: 0.08em; line-height: 1; }
+  .brand img { width: 64px; height: 64px; border-radius: 15px; box-shadow: 0 0 0 1px var(--line); background: #fff; }
+  .rule { height: 13px; background: var(--accent); opacity: 0.34; -webkit-mask: var(--meander) repeat-x left center / 13px 13px; mask: var(--meander) repeat-x left center / 13px 13px; }
+  .old { margin: 0; font-size: 0.84rem; color: var(--muted); }
+  .lead { margin: 0; color: var(--muted); }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; display: grid; gap: 10px; }
+  .card.mine { border-color: var(--accent); }
+  h2 { margin: 0; font-size: 1.05rem; font-family: "Noto Serif KR", "Nanum Myeongjo", "AppleMyungjo", Batang, Georgia, serif; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  a.btn { display: inline-block; text-decoration: none; font-weight: 600; font-size: 0.92rem; border-radius: 10px; padding: 9px 14px; border: 1px solid var(--line); color: var(--ink); background: var(--bg); }
+  a.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .hint { margin: 0; font-size: 0.86rem; color: var(--muted); }
+  .tag { font-size: 0.75rem; font-weight: 600; color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1 class="brand"><img src="../../mneme/icon-192.png" alt="">Mneme</h1>
+  <div class="rule" aria-hidden="true"></div>
+  <p class="lead">기억을 맡기는 메모장. 떠오른 걸 바로 적고, 계산·날짜·할 일을 알아서 챙겨 줘요.</p>
+  <p class="old">예전 이름은 퀵메모예요. 이미 쓰던 기기에 그대로 설치하면 메모가 이어져요.</p>
+
+  <section class="card" id="android">
+    <h2>안드로이드 휴대폰 <span class="tag" hidden>지금 이 기기</span></h2>
+    <div class="row"><a class="btn primary" href="https://github.com/simbio11/simbio11.github.io/releases/latest/download/mneme.apk">APK 받기</a></div>
+    <p class="hint">받은 파일을 눌러 설치해요. 처음이면 "출처를 알 수 없는 앱 설치"를 허용해 주세요. 홈 화면 위젯도 있어요.</p>
+  </section>
+
+  <section class="card" id="windows">
+    <h2>Windows 컴퓨터 <span class="tag" hidden>지금 이 기기</span></h2>
+    <div class="row">
+      <a class="btn primary" href="https://github.com/simbio11/simbio11.github.io/releases/download/mneme-desktop/Mneme-Setup.exe">설치 파일 받기</a>
+      <a class="btn" href="https://github.com/simbio11/simbio11.github.io/releases/download/mneme-desktop/Mneme-Portable.exe">설치 없이 실행</a>
+    </div>
+    <p class="hint">"Windows의 PC 보호" 창이 뜨면 <b>추가 정보 → 실행</b>을 누르세요. 창을 닫아도 알림 영역에서 켜져 있고, 어디서든 <b>Ctrl + Alt + M</b>으로 새 메모를 열어요.</p>
+  </section>
+
+  <section class="card" id="mac">
+    <h2>Mac <span class="tag" hidden>지금 이 기기</span></h2>
+    <div class="row">
+      <a class="btn primary" href="https://github.com/simbio11/simbio11.github.io/releases/download/mneme-desktop/Mneme-mac-arm64.dmg">Apple 칩 (M1 이후)</a>
+      <a class="btn" href="https://github.com/simbio11/simbio11.github.io/releases/download/mneme-desktop/Mneme-mac-x64.dmg">인텔 Mac</a>
+    </div>
+    <p class="hint">처음 열 때 막히면 <b>시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기</b>를 누르세요. 어디서든 <b>⌃ ⌥ M</b>으로 새 메모. 예전 퀵메모.app은 설치 뒤 지워도 돼요(메모는 그대로).</p>
+  </section>
+
+  <section class="card">
+    <h2>설치 없이 웹에서</h2>
+    <div class="row"><a class="btn" href="https://simbio11.github.io/mneme/">웹에서 Mneme 열기</a></div>
+    <p class="hint">메모는 기기마다 따로 저장돼요. 옮길 땐 설정 → 저장의 백업 파일을 쓰세요.</p>
+  </section>
+</main>
+<script>
+  // 지금 기기에 맞는 칸을 맨 위로 (안드로이드는 예전처럼 바로 APK를 받는다)
+  (function () {
+    var ua = navigator.userAgent || "";
+    var id = /Android/i.test(ua) ? "android" : /Windows/i.test(ua) ? "windows" : /Macintosh|Mac OS X/i.test(ua) && !/iPhone|iPad/i.test(ua) ? "mac" : null;
+    if (!id) return;
+    var card = document.getElementById(id);
+    card.classList.add("mine");
+    card.querySelector(".tag").hidden = false;
+    card.parentNode.insertBefore(card, document.querySelector(".card"));
+    if (id === "android" && !/[?&]stay/.test(location.search)) location.replace(card.querySelector("a.btn.primary").href);
+  })();
+</script>
+</body>
+</html>

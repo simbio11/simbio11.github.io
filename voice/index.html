@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>퀵메모로 옮겼어요</title>
-<meta http-equiv="refresh" content="0; url=../quickmemo/">
-<style>body{margin:0;font:16px/1.6 system-ui,sans-serif;background:#f3f5f8;color:#17202b;display:grid;place-items:center;min-height:100vh;padding:16px;box-sizing:border-box}@media (prefers-color-scheme:dark){body{background:#0f1319;color:#e3e8ef}a{color:#88a3f2}}</style>
+<title>Mneme로 옮겼어요</title>
+<meta http-equiv="refresh" content="0; url=../mneme/">
+<style>body{margin:0;font:16px/1.6 system-ui,sans-serif;background:#f4f1ea;color:#1c2029;display:grid;place-items:center;min-height:100vh;padding:16px;box-sizing:border-box}@media (prefers-color-scheme:dark){body{background:#11141b;color:#ebe6da}a{color:#93acdf}}</style>
 </head>
 <body>
-<p>음성 정리는 <a href="../quickmemo/">퀵메모</a> 안으로 들어갔어요. 잠시 뒤 퀵메모가 열려요.</p>
+<p>음성 정리는 <a href="../mneme/">Mneme</a>(예전 이름 퀵메모) 안으로 들어갔어요. 잠시 뒤 Mneme가 열려요.</p>
 <script>
 // 예전 음성 정리 앱의 오프라인 저장(서비스 워커)을 지운다
 if ("serviceWorker" in navigator) navigator.serviceWorker.getRegistrations().then((rs) => rs.forEach((r) => { if (r.scope.includes("/voice/")) r.unregister(); })).catch(() => {});
