@@ -32,3 +32,10 @@
 
 직접 빌드할 때: `npm ci && npx cap sync android && cd android && ./gradlew assembleRelease`
 (서명하려면 `QM_KEYSTORE`, `QM_KEYSTORE_PASSWORD`, `QM_KEY_ALIAS`, `QM_KEY_PASSWORD` 환경 변수를 넣어요.)
+
+## 아이콘
+
+신화 시리즈(미다스 · Mneme · 헬리오스)와 같은 기준으로 만들었어요.
+- 흰 바탕 판화풍 옆얼굴, 머리띠 한 가지 색 `#3A5F94` (HSL s 44% · l 40%: 미다스 금, 헬리오스 빨강과 같은 톤)
+- 적응형 아이콘 108dp 판에서 머리 꼭대기 24dp · 턱 75dp. 바탕은 `#FFFFFF`, 테마 아이콘은 선 진하기를 불투명도로 써요.
+- 웹·컴퓨터 아이콘은 72dp 칸(둥근네모)을 같은 비율로 키운 거예요.

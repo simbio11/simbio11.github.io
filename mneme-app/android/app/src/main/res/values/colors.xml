@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 웹 화면(index.html)의 Mneme 테마와 맞춘다: 상아색 종이, 먹색 글씨, 청금석 파랑 -->
-    <color name="qm_brand">#2C5191</color>
-    <color name="qm_bg">#F4F1EA</color>
+    <!-- 웹 화면(index.html)과 같은 색: 신화 시리즈 공통 바탕(양피지·상아·먹) + Mneme 파랑 -->
+    <color name="qm_brand">#3A5F94</color>
+    <color name="qm_bg">#F4F0E6</color>
     <color name="qm_surface">#FFFDF8</color>
-    <color name="qm_ink">#1C2029</color>
-    <color name="qm_muted">#5C606C</color>
-    <color name="qm_line">#DDD6C8</color>
-    <color name="qm_soft">#E4EAF4</color>
+    <color name="qm_ink">#1E1B16</color>
+    <color name="qm_muted">#6B6356</color>
+    <color name="qm_line">#E2DACA</color>
+    <color name="qm_soft">#E6ECF4</color>
     <color name="qm_on_brand">#FFFFFF</color>
-    <color name="colorPrimary">#2C5191</color>
-    <color name="colorPrimaryDark">#1F3B6B</color>
-    <color name="colorAccent">#2C5191</color>
+    <color name="colorPrimary">#3A5F94</color>
+    <color name="colorPrimaryDark">#2B476E</color>
+    <color name="colorAccent">#3A5F94</color>
 </resources>

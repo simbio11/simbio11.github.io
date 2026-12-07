@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
-<meta name="theme-color" content="#f4f1ea" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#11141b" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f4f0e6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#11100d" media="(prefers-color-scheme: dark)">
 <title>Mneme</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="favicon-64.png" type="image/png" sizes="64x64">
@@ -15,10 +15,11 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600&text=Mneme&display=swap">
 <style>
 /* 한 손 메모장: 위에 도구 줄, 가운데 메모 한 장, 키보드 바로 위에 제안 줄 */
-/* Mneme 테마: 동판화 아이콘처럼 상아색 종이, 먹색 글씨, 머리띠의 청금석(라피스) 파랑, 붉은 흙빛(도기) 경고 */
+/* Mneme 테마 — 신화 시리즈(미다스·Mneme·헬리오스)와 같은 집안: 양피지 바탕, 상아 카드, 먹색 글씨.
+   강조색만 앱마다 다르고, Mneme는 아이콘 머리띠의 파랑(#3A5F94). 경고는 붉은 흙빛(도기) */
 :root {
-  --bg: #f4f1ea; --surface: #fffdf8; --ink: #1c2029; --muted: #5c606c; --line: #ddd6c8;
-  --ghost: #938f86; --accent: #2c5191; --accent-ink: #ffffff; --soft: #e4eaf4; --aip: #dcefdf;
+  --bg: #f4f0e6; --surface: #fffdf8; --sub: #efe9dc; --ink: #1e1b16; --muted: #6b6356; --line: #e2daca;
+  --ghost: #968d7b; --accent: #3a5f94; --accent-ink: #ffffff; --soft: #e6ecf4; --aip: #dcefdf;
   --warn: #a95f12; --rec: #b4432f; --rec-ink: #ffffff; --rec-ring: rgba(180, 67, 47, 0.26); --ok: #2e6b47;
   --font: "IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
   --serif: "Noto Serif KR", "Nanum Myeongjo", "AppleMyungjo", "Batang", Georgia, serif;
@@ -27,8 +28,8 @@
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #11141b; --surface: #181c25; --ink: #ebe6da; --muted: #a09d95; --line: #2c303a;
-    --ghost: #77746d; --accent: #93acdf; --accent-ink: #10131a; --soft: #1d2740; --aip: #183426;
+    --bg: #11100d; --surface: #1c1a16; --sub: #282520; --ink: #efe9dc; --muted: #9a917f; --line: #36322b;
+    --ghost: #7d7566; --accent: #5b8fd7; --accent-ink: #11100d; --soft: #1f2937; --aip: #183426;
     --warn: #e6a457; --rec: #ef7b66; --rec-ink: #1d0b09; --rec-ring: rgba(239, 123, 102, 0.3); --ok: #6cc49a; color-scheme: dark;
   }
 }
@@ -53,7 +54,7 @@ header::after {
 h1 { margin: 0; font-size: 1.25rem; font-weight: 600; letter-spacing: -0.01em; }
 h2 { margin: 0; font-family: var(--serif); font-size: 1.02rem; font-weight: 600; letter-spacing: -0.01em; }
 .brand { display: flex; align-items: center; gap: 11px; font-family: "Cinzel", "Trajan Pro", "Cormorant Garamond", Georgia, "Times New Roman", serif; font-weight: 600; font-size: 1.42rem; letter-spacing: 0.08em; line-height: 1; }
-.brand img { width: 34px; height: 34px; border-radius: 9px; box-shadow: 0 0 0 1px var(--line); background: #fff; }
+.brand img { width: 36px; height: 36px; } /* 아이콘 PNG에 둥근네모 모양과 테두리가 들어 있다 */
 .tabs { display: inline-flex; gap: 2px; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 3px; }
 .tabs button { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 0.88rem; padding: 6px 13px; border-radius: 999px; cursor: pointer; }
 .tabs button[aria-selected="true"] { background: var(--ink); color: var(--bg); }
@@ -106,7 +107,7 @@ button:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-
 .chip-note.busy { animation: qm-pulse 1.4s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .mirror .ghost.busy, .mirror .ai.busy, .chip-note.busy, .mirror .aip.fresh { animation: none; } }
 .feature-list { margin: 0; padding-left: 1.1em; display: grid; gap: 4px; font-size: 0.9rem; }
-.feature-list code { font-family: var(--mono); font-size: 0.82rem; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 0 5px; }
+.feature-list code { font-family: var(--mono); font-size: 0.82rem; background: var(--sub); border: 1px solid var(--line); border-radius: 6px; padding: 0 5px; }
 
 .listen { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(64px + env(safe-area-inset-bottom, 0px)); width: min(600px, calc(100% - 28px)); display: flex; align-items: center; gap: 10px; background: var(--surface); border: 1px solid var(--rec); border-radius: 14px; padding: 10px 12px; z-index: 15; box-shadow: 0 0 0 4px var(--rec-ring); }
 .listen .dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--rec); }
@@ -123,7 +124,7 @@ button:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-
   scrollbar-width: none;
 }
 .suggest::-webkit-scrollbar { display: none; }
-.chip { flex: none; font: inherit; font-size: 0.9rem; padding: 7px 13px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.chip { flex: none; font: inherit; font-size: 0.9rem; padding: 7px 13px; border-radius: 999px; border: 1px solid var(--line); background: var(--sub); color: var(--ink); cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .chip.primary { background: var(--soft); border-color: var(--accent); font-weight: 500; }
 .chip.word { font-weight: 500; }
 .chip[aria-pressed="true"] { background: var(--soft); border-color: var(--accent); font-weight: 500; }
@@ -137,7 +138,7 @@ button:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-
 .msg.ok { color: var(--ok); }
 .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 input[type="text"], input[type="password"], input[type="url"], input[type="search"], input[type="date"], input[type="time"], select {
-  width: 100%; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px;
+  width: 100%; font: inherit; color: var(--ink); background: var(--sub); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px;
 }
 input.mono { font-family: var(--mono); font-size: 0.86rem; }
 .try { display: grid; gap: 6px; justify-items: start; }
@@ -152,7 +153,7 @@ input.mono { font-family: var(--mono); font-size: 0.86rem; }
 .pin-on { color: var(--accent); border-color: var(--accent); }
 .empty { color: var(--muted); font-size: 0.92rem; padding: 8px 2px; }
 
-.prov { border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
+.prov { border: 1px solid var(--line); border-radius: 12px; background: var(--sub); }
 .prov > summary { list-style: none; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 11px 14px; cursor: pointer; }
 .prov > summary::-webkit-details-marker { display: none; }
 .prov .pname { font-weight: 500; }
@@ -167,7 +168,7 @@ fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
 .radio input { margin-top: 5px; accent-color: var(--accent); }
 .radio small { display: block; color: var(--muted); font-size: 0.8rem; }
 .words { display: flex; flex-wrap: wrap; gap: 6px; }
-.words button { font: inherit; font-size: 0.84rem; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 999px; padding: 4px 10px; cursor: pointer; }
+.words button { font: inherit; font-size: 0.84rem; border: 1px solid var(--line); background: var(--sub); color: var(--ink); border-radius: 999px; padding: 4px 10px; cursor: pointer; }
 .words button.off { text-decoration: line-through; color: var(--muted); }
 .words .n { color: var(--muted); font-size: 0.76rem; margin-left: 4px; font-variant-numeric: tabular-nums; }
 
@@ -180,7 +181,7 @@ fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
 }
 .sheet .handle { justify-self: center; width: 40px; height: 4px; border-radius: 2px; background: var(--line); }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-pre.src { margin: 0; font-family: var(--mono); font-size: 0.8rem; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 12px; max-height: 45vh; overflow: auto; }
+pre.src { margin: 0; font-family: var(--mono); font-size: 0.8rem; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--sub); border: 1px solid var(--line); border-radius: 10px; padding: 12px; max-height: 45vh; overflow: auto; }
 audio { width: 100%; }
 
 .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(70px + env(safe-area-inset-bottom, 0px)); display: flex; gap: 12px; align-items: center; background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 14px; font-size: 0.88rem; width: max-content; max-width: calc(100% - 28px); z-index: 40; }

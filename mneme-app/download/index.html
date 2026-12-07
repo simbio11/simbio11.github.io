@@ -4,21 +4,21 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mneme 받기</title>
-<meta name="theme-color" content="#f4f1ea" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#11141b" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f4f0e6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#11100d" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="../../mneme/favicon-64.png" type="image/png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600&text=Mneme&display=swap">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@600&display=swap">
 <style>
-  /* Mneme 테마: 상아색 종이, 먹색 글씨, 청금석 파랑 (앱 화면과 같은 색) */
-  :root { --bg: #f4f1ea; --surface: #fffdf8; --ink: #1c2029; --muted: #5c606c; --line: #ddd6c8; --accent: #2c5191; --accent-ink: #fff; color-scheme: light;
+  /* Mneme 테마: 신화 시리즈 공통 바탕(양피지·상아·먹) + Mneme 파랑 (앱 화면과 같은 색) */
+  :root { --bg: #f4f0e6; --surface: #fffdf8; --ink: #1e1b16; --muted: #6b6356; --line: #e2daca; --accent: #3a5f94; --accent-ink: #fff; color-scheme: light;
     --meander: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M0 11.25H12M0 .75H12M1.5 11.25V3.25h9v5.5h-6v-3h3' fill='none' stroke='%23000' stroke-width='1.5'/%3E%3C/svg%3E"); }
-  @media (prefers-color-scheme: dark) { :root { --bg: #11141b; --surface: #181c25; --ink: #ebe6da; --muted: #a09d95; --line: #2c303a; --accent: #93acdf; --accent-ink: #10131a; color-scheme: dark; } }
+  @media (prefers-color-scheme: dark) { :root { --bg: #11100d; --surface: #1c1a16; --ink: #efe9dc; --muted: #9a917f; --line: #36322b; --accent: #5b8fd7; --accent-ink: #11100d; color-scheme: dark; } }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.6 "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif; }
   main { max-width: 640px; margin: 0 auto; padding: 32px 16px 48px; display: grid; gap: 14px; }
   .brand { display: flex; align-items: center; gap: 14px; margin: 0; font-family: "Cinzel", "Trajan Pro", Georgia, "Times New Roman", serif; font-weight: 600; font-size: 2rem; letter-spacing: 0.08em; line-height: 1; }
-  .brand img { width: 64px; height: 64px; border-radius: 15px; box-shadow: 0 0 0 1px var(--line); background: #fff; }
+  .brand img { width: 68px; height: 68px; }
   .rule { height: 13px; background: var(--accent); opacity: 0.34; -webkit-mask: var(--meander) repeat-x left center / 13px 13px; mask: var(--meander) repeat-x left center / 13px 13px; }
   .old { margin: 0; font-size: 0.84rem; color: var(--muted); }
   .lead { margin: 0; color: var(--muted); }
