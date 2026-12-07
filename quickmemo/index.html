@@ -86,6 +86,8 @@ button:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-
 .mirror .aip { background: var(--aip); border-radius: 4px; box-shadow: 0 0 0 2px var(--aip); }
 .mirror .aip.fresh { animation: qm-in 0.7s ease-out both; }
 .mirror .ai.busy { animation: qm-pulse 1.4s ease-in-out infinite; }
+.mirror .ghost.caret { left: 1px; color: var(--accent); }
+#memo:read-only { caret-color: transparent; }
 @keyframes qm-pulse { 50% { opacity: 0.35; } }
 @keyframes qm-in { from { background: transparent; box-shadow: 0 0 0 2px transparent; } }
 .chip-note { flex: none; align-self: center; padding: 0 4px; font-size: 0.86rem; font-weight: 600; color: var(--accent); white-space: nowrap; }

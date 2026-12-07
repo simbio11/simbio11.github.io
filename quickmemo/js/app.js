@@ -5,7 +5,7 @@ import { detectLine, parseAiLine, aiCompletion, AI_PRESETS, slashMatches, tagsOf
 import { buildVocab, suggest, currentWord } from "./words.js";
 import {
   PROVIDERS, PIDS, shortLabel, fetchModels, complete, parseJsonLoose, transcribe,
-  TEMPLATES, stamp, toFrontmatter, safeTitle, coerce, organizedNote, buildPrompt, buildAskPrompt, readAnswer,
+  TEMPLATES, stamp, toFrontmatter, safeTitle, coerce, organizedNote, buildPrompt, buildAskPrompt, readAnswer, readPartial, fastModelOf,
 } from "./ai.js";
 import { memos, audio, kv } from "./store.js";
 import { native } from "./native.js";
@@ -24,6 +24,7 @@ const blank = () => ({
   organize: { provider: "", model: "" }, perTemplate: {},
   stt: { mode: "browser", model: "" },
   weekStart: 1, pmGuess: true, hidden: [],
+  askSpeed: "fast", // @명령: fast = 가벼운 모델·생각 줄이기, smart = 고른 모델 그대로
 });
 function loadSettings() {
   try { const s = JSON.parse(lsGet(LS) || "null"); return s ? { ...blank(), ...s } : blank(); } catch { return blank(); }
@@ -143,7 +144,10 @@ function effective(i, r) {
   return out;
 }
 function ghostFor(i) {
-  if (asking && asking.memo === cur && askLine(asking) === i) return { text: "✦ AI가 쓰는 중…", cls: "busy" };
+  if (asking && asking.memo === cur) {
+    const lr = liveRange();
+    if (lr ? i === lineAt(lr[1]) && asking.live.mode === "add" : askLine(asking) === i) return lr ? { text: "▍", cls: "busy caret" } : { text: "✦ AI가 쓰는 중…", cls: "busy" };
+  }
   const parts = [];
   let warn = false;
   const c = calcRes[i] || { kind: "none" };
@@ -158,7 +162,9 @@ function ghostFor(i) {
 // 거울: 글자는 투명, 날짜 밑줄과 줄 끝 회색 결과만 보인다
 function renderMirror() {
   const frag = document.createDocumentFragment();
-  const pr = pendRange(), age = pr ? Date.now() - pend.at : 0;
+  const live = liveRange(), pr = live || pendRange();
+  const seen = live ? asking.live.seen : pend && pend.seen;
+  const age = !live && pr ? Date.now() - pend.at : 1e9;
   let off = 0;
   lines.forEach((line, i) => {
     if (i) frag.append("\n");
@@ -166,7 +172,7 @@ function renderMirror() {
     off += line.length + 1;
     // AI 수정본 줄(고친 경우는 바뀐 줄만)은 바탕색으로 보여 준다
     let box = frag;
-    if (pr && ls >= pr[0] && ls + line.length <= pr[1] && line.trim() && !(pend.seen && pend.seen.has(line))) {
+    if (pr && ls >= pr[0] && ls + line.length <= pr[1] && line.trim() && !(seen && seen.has(line))) {
       box = el("span", "aip" + (age < 700 ? " fresh" : ""));
       if (age < 700) box.style.animationDelay = `-${age}ms`;
       frag.append(box);
@@ -237,7 +243,7 @@ function renderSuggest() {
   if (isListening() || sheetOpen || $("#view-memo").hidden) { bar.hidden = true; return; }
   // AI 수정본이 떠 있으면 고를 때까지 그것만 (메모 칸 밖을 눌러도 남는다)
   const ai = aiBar();
-  if (pendRange() || (ai.length && document.activeElement !== ta)) { bar.replaceChildren(...ai); bar.hidden = !ai.length; return; }
+  if (pendRange() || (asking && asking.memo === cur) || (ai.length && document.activeElement !== ta)) { bar.replaceChildren(...ai); bar.hidden = !ai.length; return; }
   if (document.activeElement !== ta) { bar.hidden = true; return; }
   const text = ta.value, caret = ta.selectionStart, collapsed = ta.selectionStart === ta.selectionEnd;
   const i = lineAt(caret), ls = lineStart(i), line = lines[i] || "";
@@ -301,7 +307,7 @@ function renderSuggest() {
   bar.replaceChildren(...chips);
   bar.hidden = !chips.length;
 }
-function sendChip(i) { return chip(`AI에게 보내기 · ${askWho()}`, "primary", () => sendAsk(i)); }
+function sendChip(i) { warmAi(); return chip(`AI에게 보내기 · ${askWho()}`, "primary", () => sendAsk(i)); }
 // 태그 후보: 모든 메모의 #태그를 많이 쓴 순서로
 function tagSuggest(prefix) {
   const v = new Map();
@@ -595,7 +601,7 @@ function download(name, text, type) {
 
 // ======================= 메모 열기·새로 만들기
 function showMemo(m, { caretEnd = true } = {}) {
-  if (asking && asking.memo !== m) { asking.ctl.abort(); asking = null; }
+  if (asking && asking.memo !== m) { const old = asking; asking = null; old.ctl.abort(); old.live = null; ta.readOnly = false; }
   if (pend && pend.memo !== m) pend = null;
   cur = m;
   if (!cur.audioIds) cur.audioIds = [];
@@ -1117,7 +1123,29 @@ $("#listen-stop").addEventListener("click", stopListening);
 // pend: 아직 고르지 않은 수정본. 메모 = before + (수정본) + after. 앞뒤가 그대로인 동안만 살아 있다
 let asking = null, pend = null;
 const aiReady = () => Boolean(pickFor("@"));
-function askWho() { const p = pickFor("@"); return p ? shortLabel(p.provider) : "키 필요"; }
+// 빠르게(기본): 그 회사의 가벼운 모델로, 생각을 줄여서. @ 모델을 따로 골라 두었으면 그 모델로 (생각만 줄인다)
+function pickAsk() {
+  const p = pickFor("@");
+  if (!p) return null;
+  const fast = S.askSpeed !== "smart";
+  const own = S.perTemplate["@"] && S.perTemplate["@"].provider === p.provider;
+  const model = fast && !own ? fastModelOf(p.provider, modelList(p.provider)) || p.model : p.model;
+  return { provider: p.provider, model, fast };
+}
+function askWho() { const p = pickAsk(); return p ? shortLabel(p.provider) : "키 필요"; }
+// @줄을 쓰는 동안 AI 회사 서버와 미리 연결해 둔다 (보낸 뒤 첫 글자가 조금 더 빨리 온다)
+const warmed = new Set();
+function warmAi() {
+  const p = pickFor("@");
+  if (!p) return;
+  let origin;
+  try { origin = new URL(baseOf(p.provider)).origin; } catch { return; }
+  if (warmed.has(origin)) return;
+  warmed.add(origin);
+  const l = el("link");
+  l.rel = "preconnect"; l.href = origin; l.crossOrigin = "anonymous";
+  document.head.append(l);
+}
 const askLine = (a) => (lines[a.i] === a.line ? a.i : lines.indexOf(a.line));
 function pendRange() { return pend && pend.memo === cur ? [pend.before.length, ta.value.length - pend.after.length] : null; }
 function checkPend() {
@@ -1132,30 +1160,77 @@ function sendAsk(i) {
   const line = lines[i] || "";
   const ai = parseAiLine(line);
   if (!ai || !ai.text) return;
-  const pick = pickFor("@");
+  const pick = pickAsk();
   if (!pick) { toast("AI 회사 키를 넣으면 @로 시킬 수 있어요", { label: "설정", run: goSettings }); return; }
   if (pend) acceptPend();
-  if (asking) asking.ctl.abort();
+  if (asking) { const old = asking; asking = null; old.ctl.abort(); endLive(old); }
   $("#toast").hidden = true; // 앞의 오류 알림은 치운다
   const memoText = lines.filter((l, k) => k >= fmEnd && k !== i && !/^\s*@/.test(l)).join("\n");
-  const a = asking = { memo: cur, i, line, ctl: new AbortController() };
+  const a = asking = { memo: cur, i, line, ai, ctl: new AbortController(), live: null, partial: "", raf: 0 };
+  // 답이 오는 동안 메모 칸은 잠깐 읽기만 (쓰는 자리가 흔들리지 않게)
+  ta.readOnly = true;
   paintAi();
-  complete(pick.provider, cfg(pick.provider), pick.model, buildAskPrompt(ai, memoText, new Date()), a.ctl.signal, { json: false })
+  const onText = (t) => { a.partial = t; if (!a.raf) a.raf = requestAnimationFrame(() => { a.raf = 0; showPartial(a); }); };
+  complete(pick.provider, cfg(pick.provider), pick.model, buildAskPrompt(ai, memoText, new Date()), a.ctl.signal, { json: false, onText, fast: pick.fast })
     .then((out) => {
       if (asking !== a) return;
       asking = null;
+      const streamed = Boolean(endLive(a));
       const ans = readAnswer(out, ai);
       if (!ans.text) throw new Error("AI 답이 비어 있어요. 다시 보내 보세요.");
-      placeAnswer(a, ans);
+      placeAnswer(a, ans, { streamed });
     })
     .catch((e) => {
-      if (asking === a) asking = null;
+      if (asking === a) { asking = null; endLive(a); }
       if (a.ctl.signal.aborted || (e && e.code === "cancelled")) { paintAi(); return; }
       paintAi();
       toast((e && e.message) || "AI 답을 받지 못했어요", { label: "다시", run: () => { const k = askLine(a); if (a.memo === cur && k >= 0) sendAsk(k); } });
     });
 }
-function placeAnswer(a, ans) {
+// 흘려 받는 중인 답의 자리 [시작, 끝)
+function liveRange() { const L = asking && asking.memo === cur && asking.live; return L ? [L.start, L.start + L.len] : null; }
+function showPartial(a) {
+  if (asking !== a || a.memo !== cur) return;
+  const r = readPartial(a.partial, a.ai);
+  if (!r) return;
+  if (!a.live) {
+    const i = askLine(a);
+    if (i < 0) return;
+    if (r.mode === "edit") {
+      // 메모 전체를 고치는 중: 고친 줄이 위에서부터 원래 줄을 하나씩 바꿔 간다
+      const start = lineStart(fmEnd), orig = ta.value.slice(start);
+      a.live = { mode: "edit", start, len: orig.length, orig, body: lines.slice(fmEnd).filter((l) => !/^\s*@/.test(l)), seen: new Set(orig.split("\n")) };
+    } else {
+      a.live = { mode: "add", start: lineStart(i), len: lines[i].length, orig: lines[i], seen: null };
+    }
+  }
+  const L = a.live;
+  if (L.mode !== r.mode) return;
+  let text = r.text;
+  if (L.mode === "edit") {
+    const got = text.split("\n");
+    if (got.length > 1 && !got[got.length - 1]) got.pop(); // 다음 줄이 아직 안 왔으면 원래 줄을 그대로 보여 준다
+    text = [...got, ...L.body.slice(got.length)].join("\n");
+  }
+  ta.setRangeText(text, L.start, L.start + L.len, "end"); // 커서는 쓰는 글의 끝에
+  L.len = text.length;
+  analyze();
+  const last = [...mirror.querySelectorAll(".aip")].pop();
+  if (last) last.scrollIntoView({ block: "nearest" });
+}
+// 흘려 받기를 끝낸다: 메모를 보내기 전 그대로 돌려 놓고, 그동안 보인 글을 돌려준다(없으면 null)
+function endLive(a) {
+  if (a.raf) { cancelAnimationFrame(a.raf); a.raf = 0; }
+  if (!asking) ta.readOnly = false;
+  const L = a.live;
+  a.live = null;
+  if (!L || a.memo !== cur) return null;
+  const shown = ta.value.slice(L.start, L.start + L.len);
+  ta.setRangeText(L.orig, L.start, L.start + L.len, "preserve");
+  analyze();
+  return { mode: L.mode, text: shown };
+}
+function placeAnswer(a, ans, { streamed = false } = {}) {
   if (a.memo !== cur) return;
   const i = askLine(a);
   if (i < 0) { paintAi(); toast("@줄이 없어져서 답을 넣지 못했어요", { label: "복사", run: () => copyText(ans.text) }); return; }
@@ -1163,18 +1238,18 @@ function placeAnswer(a, ans) {
   if (ans.mode === "edit") {
     // 메모 전체를 고친 글로 (맨 위 --- 머리말은 그대로 둔다)
     const head = orig.slice(0, lineStart(fmEnd));
-    pend = { memo: cur, orig, caret: end, before: head, after: "", seen: new Set(orig.split("\n")), at: Date.now() };
+    pend = { memo: cur, orig, caret: end, before: head, after: "", seen: new Set(orig.split("\n")), at: streamed ? 0 : Date.now() };
     putText(head.length, orig.length, ans.text);
   } else {
     // @줄 자리에 답을 넣는다
-    pend = { memo: cur, orig, caret: end, before: orig.slice(0, ls), after: orig.slice(end), seen: null, at: Date.now() };
+    pend = { memo: cur, orig, caret: end, before: orig.slice(0, ls), after: orig.slice(end), seen: null, at: streamed ? 0 : Date.now() };
     putText(ls, end, ans.text);
   }
   checkPend();
   const r = pendRange();
   if (r && document.activeElement === ta) ta.setSelectionRange(r[1], r[1]);
   paintAi();
-  const first = mirror.querySelector(".aip");
+  const first = streamed ? null : mirror.querySelector(".aip");
   if (first) first.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 }
 function acceptPend() {
@@ -1202,7 +1277,15 @@ function retryPend() {
   const i = lineAt(caret);
   if (parseAiLine(lines[i] || "")) sendAsk(i);
 }
-function stopAsk() { if (asking) { asking.ctl.abort(); asking = null; paintAi(); } }
+function stopAsk() {
+  const a = asking;
+  if (!a) return;
+  asking = null;
+  a.ctl.abort();
+  const got = endLive(a);
+  if (got && got.text.trim()) placeAnswer(a, got, { streamed: true }); // 멈출 때까지 쓴 만큼은 [적용]/[되돌리기]로 고를 수 있게
+  else paintAi();
+}
 // 제안 줄 맨 앞: 기다리는 중이면 [멈추기], 수정본이 있으면 [적용] [되돌리기] [다시]
 function aiBar() {
   if (asking && asking.memo === cur) {
@@ -1458,7 +1541,7 @@ function bindPick(provSel, modelIn, dl, get, set, withDefault) {
   modelIn.onchange = () => set({ provider: provSel.value, model: modelIn.value.trim() });
 }
 function renderPicks() {
-  bindPick($("#def-prov"), $("#def-model"), $("#dl-def"), () => S.organize, (v) => { S.organize = v; saveSettings(); }, false);
+  bindPick($("#def-prov"), $("#def-model"), $("#dl-def"), () => S.organize, (v) => { S.organize = v; saveSettings(); renderAskSpeed(); }, false);
   const box = $("#tpl-picks");
   box.replaceChildren();
   TEMPLATES.forEach((t, i) => {
@@ -1485,7 +1568,30 @@ function renderPicks() {
   row.append(sel, inp, dl);
   wrap.append(row);
   box.append(wrap);
-  bindPick(sel, inp, dl, () => S.perTemplate["@"] || { provider: "", model: "" }, (v) => { if (v.provider) S.perTemplate["@"] = v; else delete S.perTemplate["@"]; saveSettings(); }, true);
+  bindPick(sel, inp, dl, () => S.perTemplate["@"] || { provider: "", model: "" }, (v) => { if (v.provider) S.perTemplate["@"] = v; else delete S.perTemplate["@"]; saveSettings(); renderAskSpeed(); }, true);
+  const speed = el("div", "chips");
+  speed.id = "ask-speed";
+  speed.setAttribute("role", "group");
+  speed.setAttribute("aria-label", "@ 명령 속도");
+  wrap.append(speed, el("p", "hint"));
+  renderAskSpeed();
+}
+function renderAskSpeed() {
+  const box = $("#ask-speed");
+  if (!box) return;
+  const mode = S.askSpeed === "smart" ? "smart" : "fast";
+  box.replaceChildren(...[["fast", "⚡ 빠르게"], ["smart", "꼼꼼하게"]].map(([v, t]) => {
+    const b = el("button", "chip", t);
+    b.type = "button";
+    b.setAttribute("aria-pressed", String(mode === v));
+    b.addEventListener("click", () => { S.askSpeed = v; saveSettings(); renderAskSpeed(); });
+    return b;
+  }));
+  const p = pickAsk(), own = S.perTemplate["@"] && S.perTemplate["@"].provider;
+  box.nextElementSibling.textContent = !p ? "AI 키를 넣으면 쓸 수 있어요."
+    : (mode === "fast"
+      ? `가벼운 모델로, 생각을 줄여 바로 답해요.${own ? " (위에서 고른 모델에 생각만 줄여요)" : ""} 긴 글 다듬기·어려운 질문은 꼼꼼하게가 나아요.`
+      : "고른 모델 그대로, 충분히 생각하고 답해요. 조금 느려요.") + ` 지금: ${shortLabel(p.provider)} · ${p.model}`;
 }
 function renderStt() {
   for (const r of document.querySelectorAll('input[name="stt"]')) {

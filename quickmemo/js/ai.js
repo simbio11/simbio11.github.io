@@ -74,42 +74,176 @@ export async function fetchModels(pid, cfg) {
   };
 }
 
+// ---- 빠르게: 가벼운 모델 고르기와 '생각' 줄이기 (@명령처럼 바로 답이 필요한 곳)
+// 회사별로 빠른 모델을 받은 목록(또는 추천 목록)에서 찾는다. 없으면 null → 고른 모델 그대로
+const FAST_MODELS = {
+  anthropic: [/^claude-haiku-5-5$/, /^claude-haiku-/],
+  gemini: [/flash-lite/, /flash/],
+  openai: [/^gpt-[\d.]+-mini$/, /-mini$/, /-nano$/],
+  deepseek: [/^deepseek-chat$/],
+  xai: [/fast/],
+  mistral: [/^mistral-small/, /small/],
+};
+export function fastModelOf(pid, ids) {
+  for (const re of FAST_MODELS[pid] || []) { const m = (ids || []).find((x) => re.test(x)); if (m) return m; }
+  return null;
+}
+// 모델마다 받는 설정이 달라서, 아는 것만 보낸다 (모르는 모델이면 아무것도 더하지 않는다)
+export function fastParams(pid, model) {
+  const m = String(model || "");
+  if (pid === "anthropic") {
+    // Haiku 5.5·Opus 5·Sonnet 5: 생각을 끌 수 있다(낮은 effort에서). Sonnet 5.5는 between_tools가 '끄기'. Opus 5.5·Fable은 끌 수 없어 effort만 낮춘다
+    if (/^claude-(haiku-5-5|opus-5$|sonnet-5$)/.test(m)) return { thinking: { type: "disabled" }, output_config: { effort: "low" } };
+    if (/^claude-sonnet-5-5/.test(m)) return { thinking: { type: "between_tools" }, output_config: { effort: "low" } };
+    if (/^claude-(opus-5|fable-|mythos-|opus-4-[678]|sonnet-4-6)/.test(m)) return { output_config: { effort: "low" } };
+    return {};
+  }
+  if (pid === "gemini") {
+    if (/^gemini-2\.5-flash/.test(m)) return { thinkingConfig: { thinkingBudget: 0 } };
+    if (/^gemini-([3-9]|\d\d)/.test(m)) return { thinkingConfig: { thinkingLevel: "low" } };
+    return {};
+  }
+  if (pid === "openai" && /^(o\d|gpt-([5-9]|\d\d))/.test(m)) return { reasoning_effort: "low" };
+  if (pid === "openrouter") return { reasoning: { effort: "low" } };
+  return {};
+}
+// 빠르게 설정을 모델이 받지 않으면(400) 설정 없이 한 번 더
+const FAST_REJECT = /thinking|effort|reasoning|output_config|between_tools|unknown|unrecognized|not supported|extra inputs/i;
+async function tryFast(extra, run) {
+  if (!Object.keys(extra).length) return run({});
+  try { return await run(extra); } catch (e) {
+    if (e && e.code === "http400" && FAST_REJECT.test(e.message)) return run({});
+    throw e;
+  }
+}
+
+// ---- 흘려 받기(SSE): 답을 다 기다리지 않고 쓰는 대로 받는다
+async function* sseData(res, signal) {
+  const take = (raw) => raw.split(/\r?\n/).filter((l) => l.startsWith("data:")).map((l) => l.slice(5).replace(/^ /, "")).join("\n");
+  if (!res.body || !res.body.getReader) {
+    for (const raw of (await res.text()).split(/\r?\n\r?\n/)) { const d = take(raw); if (d) yield d; }
+    return;
+  }
+  const rd = res.body.getReader(), dec = new TextDecoder();
+  let buf = "";
+  try {
+    for (;;) {
+      const { done, value } = await rd.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let m;
+      while ((m = /\r?\n\r?\n/.exec(buf))) {
+        const d = take(buf.slice(0, m.index));
+        buf = buf.slice(m.index + m[0].length);
+        if (d) yield d;
+      }
+    }
+    buf += dec.decode();
+    const d = take(buf);
+    if (d) yield d;
+  } catch (e) {
+    if ((signal && signal.aborted) || (e && e.name === "AbortError")) throw new ApiError("cancelled", "멈췄어요");
+    throw new ApiError("network", "답을 받다가 연결이 끊겼어요. 다시 해 보세요.");
+  }
+}
+const parse = (d) => { try { return JSON.parse(d); } catch { return null; } };
+// 흘려 받기를 모르는 주소(직접 입력 등)는 보통 JSON 한 번으로 답한다
+const isJson = (res) => /application\/json/i.test(res.headers.get("content-type") || "");
+
 // json: 정리 양식처럼 JSON으로 받을 때 true, @명령처럼 글로 받을 때 false
-export async function complete(pid, cfg, model, prompt, signal, { json = true } = {}) {
+// onText(지금까지 받은 글): 주면 흘려 받으며 부른다. fast: 생각을 줄여 빨리
+export async function complete(pid, cfg, model, prompt, signal, { json = true, onText = null, fast = false } = {}) {
   const p = PROVIDERS[pid], label = p.label;
+  const extra = fast ? fastParams(pid, model) : {};
+  let acc = "";
+  const push = (t) => { if (t) { acc += t; onText(acc); } };
   if (p.kind === "anthropic") {
     const fallback = FALLBACK_MODELS.test(model);
-    const body = { model, max_tokens: 16000, messages: [{ role: "user", content: prompt }] };
-    if (fallback) body.fallbacks = "default";
     const headers = anthropicHeaders(cfg, fallback ? { "anthropic-beta": "server-side-fallback-2026-07-01" } : {});
-    const j = await (await call(`${cfg.base}/messages`, { method: "POST", headers, body: JSON.stringify(body), signal }, label)).json();
-    if (j.stop_reason === "refusal") throw new ApiError("refused", "Claude가 이 내용의 정리를 거절했어요. 내용이나 모델을 바꿔 보세요.");
-    return (j.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
+    return tryFast(extra, async (more) => {
+      const body = { model, max_tokens: 16000, messages: [{ role: "user", content: prompt }], ...more };
+      if (fallback) body.fallbacks = "default";
+      if (onText) body.stream = true;
+      const res = await call(`${cfg.base}/messages`, { method: "POST", headers, body: JSON.stringify(body), signal }, label);
+      const refused = () => new ApiError("refused", "Claude가 이 내용의 정리를 거절했어요. 내용이나 모델을 바꿔 보세요.");
+      if (!onText || isJson(res)) {
+        const j = await res.json();
+        if (j.stop_reason === "refusal") throw refused();
+        const out = (j.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
+        if (onText) onText(out);
+        return out;
+      }
+      acc = "";
+      for await (const d of sseData(res, signal)) {
+        const ev = parse(d);
+        if (!ev) continue;
+        if (ev.type === "content_block_delta" && ev.delta && ev.delta.type === "text_delta") push(ev.delta.text);
+        else if (ev.type === "message_delta" && ev.delta && ev.delta.stop_reason === "refusal") throw refused();
+        else if (ev.type === "error") throw new ApiError("http500", `${label} 오류. ${((ev.error && ev.error.message) || "").slice(0, 200)}`);
+      }
+      return acc;
+    });
   }
   if (p.kind === "gemini") {
-    const body = { contents: [{ role: "user", parts: [{ text: prompt }] }], ...(json ? { generationConfig: { responseMimeType: "application/json" } } : {}) };
-    const j = await (await call(`${cfg.base}/models/${encodeURIComponent(model)}:generateContent`, {
-      method: "POST", headers: { "x-goog-api-key": cfg.key, "content-type": "application/json" }, body: JSON.stringify(body), signal,
-    }, label)).json();
-    const cand = (j.candidates || [])[0];
-    if (!cand) throw new ApiError("refused", "Gemini가 답을 주지 않았어요. 내용이나 모델을 바꿔 보세요.");
-    return ((cand.content || {}).parts || []).map((x) => x.text || "").join("");
+    return tryFast(extra, async (more) => {
+      const gen = { ...(json ? { responseMimeType: "application/json" } : {}), ...more };
+      const body = { contents: [{ role: "user", parts: [{ text: prompt }] }], ...(Object.keys(gen).length ? { generationConfig: gen } : {}) };
+      const verb = onText ? "streamGenerateContent?alt=sse" : "generateContent";
+      const res = await call(`${cfg.base}/models/${encodeURIComponent(model)}:${verb}`, {
+        method: "POST", headers: { "x-goog-api-key": cfg.key, "content-type": "application/json" }, body: JSON.stringify(body), signal,
+      }, label);
+      const textOf = (j) => { const cand = ((j && j.candidates) || [])[0]; return cand ? ((cand.content || {}).parts || []).filter((x) => !x.thought).map((x) => x.text || "").join("") : null; };
+      if (!onText || isJson(res)) {
+        const j = await res.json();
+        const out = textOf(Array.isArray(j) ? { candidates: j.flatMap((x) => x.candidates || []) } : j);
+        if (out == null) throw new ApiError("refused", "Gemini가 답을 주지 않았어요. 내용이나 모델을 바꿔 보세요.");
+        if (onText) onText(out);
+        return out;
+      }
+      acc = "";
+      let any = false;
+      for await (const d of sseData(res, signal)) {
+        const ev = parse(d);
+        if (!ev) continue;
+        if (ev.error) throw new ApiError("http500", `${label} 오류. ${String(ev.error.message || "").slice(0, 200)}`);
+        const t = textOf(ev);
+        if (t != null) any = true;
+        push(t);
+      }
+      if (!any) throw new ApiError("refused", "Gemini가 답을 주지 않았어요. 내용이나 모델을 바꿔 보세요.");
+      return acc;
+    });
   }
-  const send = (json) => call(`${cfg.base}/chat/completions`, {
+  const send = (json, more) => call(`${cfg.base}/chat/completions`, {
     method: "POST", headers: bearer(cfg), signal,
-    body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }], ...(json ? { response_format: { type: "json_object" } } : {}) }),
+    body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }], ...(json ? { response_format: { type: "json_object" } } : {}), ...(onText ? { stream: true } : {}), ...more }),
   }, label);
-  let res;
-  if (!json) res = await send(false);
-  else try { res = await send(true); } catch (e) {
-    if (e.code === "http400" && /response_format|json/i.test(e.message)) res = await send(false); // JSON 모드를 모르는 모델
-    else throw e;
-  }
-  const j = await res.json();
-  const msg = (((j.choices || [])[0] || {}).message) || {};
-  const content = Array.isArray(msg.content) ? msg.content.map((c) => c.text || "").join("") : msg.content;
-  if (!content) throw new ApiError("empty", `${label}의 답이 비어 있어요. 다른 모델로 해 보세요.`);
-  return content;
+  return tryFast(extra, async (more) => {
+    let res;
+    if (!json) res = await send(false, more);
+    else try { res = await send(true, more); } catch (e) {
+      if (e.code === "http400" && /response_format|json/i.test(e.message)) res = await send(false, more); // JSON 모드를 모르는 모델
+      else throw e;
+    }
+    const contentOf = (msg) => (Array.isArray(msg && msg.content) ? msg.content.map((c) => c.text || "").join("") : (msg && msg.content) || "");
+    if (!onText || isJson(res)) {
+      const j = await res.json();
+      const content = contentOf((((j.choices || [])[0] || {}).message) || {});
+      if (!content) throw new ApiError("empty", `${label}의 답이 비어 있어요. 다른 모델로 해 보세요.`);
+      if (onText) onText(content);
+      return content;
+    }
+    acc = "";
+    for await (const d of sseData(res, signal)) {
+      if (d.trim() === "[DONE]") break;
+      const ev = parse(d);
+      if (!ev) continue;
+      if (ev.error) throw new ApiError("http500", `${label} 오류. ${String(ev.error.message || ev.error).slice(0, 200)}`);
+      push(contentOf(((ev.choices || [])[0] || {}).delta));
+    }
+    if (!acc) throw new ApiError("empty", `${label}의 답이 비어 있어요. 다른 모델로 해 보세요.`);
+    return acc;
+  });
 }
 
 export function parseJsonLoose(text) {
@@ -302,6 +436,19 @@ function tidy(t) {
   const fence = /^```[\w-]*\n([\s\S]*?)\n?```$/.exec(x);
   if (fence) x = fence[1].trim();
   return x.replace(/\*\*(.+?)\*\*/g, "$1").replace(/[ \t]+$/gm, "");
+}
+// 흘려 받는 중인 답 → { mode, text } (자유 요청에서 [전체 수정] 표시가 아직 다 안 왔으면 null)
+export function readPartial(out, ai) {
+  let x = String(out || "").replace(/\r\n?/g, "\n").replace(/^\s+/, "");
+  let mode = ai && ai.preset ? ai.preset.mode || "add" : "add";
+  if (!(ai && ai.preset)) {
+    const mark = /^\[\s*전체\s*수정\s*\]\s*/.exec(x);
+    if (mark) { mode = "edit"; x = x.slice(mark[0].length); }
+    else if (/^\[[^\]\n]{0,8}$/.test(x)) return null;
+  }
+  if (/^`{1,3}[\w-]*$/.test(x)) return null; // 코드 울타리가 오는 중
+  x = x.replace(/^```[\w-]*\n/, "").replace(/\n?`{1,3}$/, "").replace(/\*\*(.+?)\*\*/g, "$1").replace(/[ \t]+$/gm, "");
+  return x ? { mode, text: x } : null;
 }
 export function readAnswer(out, ai) {
   let x = tidy(out), mode = ai && ai.preset ? ai.preset.mode || "add" : "add";
