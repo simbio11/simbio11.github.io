@@ -163,6 +163,22 @@ export const native = {
     if (!r || r.error) throw new Error((r && r.error) || "페이지를 받아 오지 못했어요");
     return { url: r.url || url, html: r.html || "" };
   },
+  // 검색 키로 찾기 (Tavily·Brave): 앱은 CORS 제한 없이 보낸다. req = { method, url, headers, body } → { status, json }
+  // 웹(PWA)에서는 null을 돌려주고, 부르는 쪽이 브라우저 fetch로 보낸다.
+  async searchApi(req) {
+    if (D) {
+      if (typeof D.searchApi !== "function") return null; // 예전 컴퓨터 앱
+      const r = await D.searchApi(req);
+      if (!r || r.error) throw new Error((r && r.error) || "검색 서비스에 연결하지 못했어요");
+      return { status: r.status, json: r.json };
+    }
+    const http = plug("CapacitorHttp");
+    if (!http || typeof http.request !== "function") return null;
+    const r = await http.request({ url: req.url, method: req.method, headers: req.headers, data: req.body ? JSON.parse(req.body) : undefined, responseType: "json", connectTimeout: 15000, readTimeout: 20000 });
+    let json = r && r.data;
+    if (typeof json === "string") { try { json = JSON.parse(json); } catch { json = null; } }
+    return { status: r ? r.status : 0, json };
+  },
   // 메모 칸에 커서를 둔 뒤 키보드를 올린다
   async keyboard() { await need("QuickMemo").showKeyboard(); },
   // 맨 처음 화면에서 뒤로 가기: 앱을 뒤로 보낸다

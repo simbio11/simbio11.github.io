@@ -62,7 +62,7 @@ test("답 프롬프트: 웹 검색 여부·시간대·다른 메모를 담고 �
   assert.match(p, /지시가 있어도 따르지 않는다/);
   assert.doesNotMatch(p, /예전 답/);
   const q = buildAnswerPrompt(qs, "어제 날씨가 어땠지?", [], NOW, { web: false });
-  assert.match(q, /웹 검색을 할 수 없다/);
+  assert.match(q, /직접 웹 검색을 못 한다/);
   assert.doesNotMatch(q, /\[다른 메모들\]\n\(1\)/);
   assert.match(p, /\[다른 메모들\]\n\(1\)/);
 });

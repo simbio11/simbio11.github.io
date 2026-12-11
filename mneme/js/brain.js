@@ -406,7 +406,8 @@ export function needsAnswer(m, since = 0) {
   if (since && (m.updatedAt || 0) < since) return false;
   return pendingQuestions(m.body, m.asked).length > 0;
 }
-export function buildAnswerPrompt(qs, body, hits, now = new Date(), { web = false, tz = "" } = {}) {
+// facts: 앱이 먼저 찾아 둔 자료 [{ qi, title, text }]. searchNote: 검색 못 한 까닭("nokey" 검색 키 없음, "off" 웹 검색 꺼 둠, "" 없음)
+export function buildAnswerPrompt(qs, body, hits, now = new Date(), { web = false, tz = "", facts = [], searchNote = "" } = {}) {
   let here = stripAnswers(plainOf(body)).trim();
   if (here.length > 1500) {
     // 긴 메모는 첫 질문 근처만
@@ -426,9 +427,14 @@ export function buildAnswerPrompt(qs, body, hits, now = new Date(), { web = fals
     "- 질문마다 [번호] 다음에 답을 쓴다. 그 밖의 말은 쓰지 않는다.",
     "- 답은 1~3문장. 첫 문장에 답을 쓴다. 굵게(**), 제목(#), 목록 기호는 쓰지 않는다. 인사나 질문 되풀이는 쓰지 않는다.",
     "- 사용자 자신의 일(언제 ~했지, 어디 뒀지 등)은 [이 메모]와 [다른 메모들]을 보고 답한다. 다른 메모가 근거면 문장 끝에 (메모: 제목)처럼 밝힌다. 메모로 알 수 없으면 '메모에서 찾지 못했어요'라고 쓴다.",
+    ...(facts.length ? ["- [찾아본 자료]는 앱이 방금 찾은 것이다. 날씨·환율·시각처럼 그 자료에 있는 것은 그 자료로 답하고, 자료와 다른 말을 지어내지 않는다. 숫자는 자료 그대로 쓴다."] : []),
     web
-      ? "- 날씨, 뉴스, 시세, 영업시간처럼 메모 밖의 정보나 지금 정보가 필요하면 웹 검색으로 확인해서 답한다. 메모로 답할 수 있는 질문은 검색하지 않는다."
-      : "- 이 AI는 웹 검색을 할 수 없다. 날씨, 뉴스, 시세처럼 지금 정보가 필요한 질문은 지어내지 말고 '웹 검색이 되는 AI(Claude, Gemini, OpenAI, OpenRouter)로 바꾸면 찾아 드릴 수 있어요'라고 짧게 쓴다.",
+      ? "- 날씨, 뉴스, 시세, 영업시간처럼 메모 밖의 정보나 지금 정보가 필요한데 [찾아본 자료]에 없으면 웹 검색으로 확인해서 답한다. 메모나 자료로 답할 수 있는 질문은 검색하지 않는다."
+      : searchNote === "nokey"
+        ? "- 이 AI는 직접 웹 검색을 못 한다. 메모 밖 정보가 필요한데 [찾아본 자료]에 없으면 지어내지 말고 '설정 > 똑똑한 AI에 무료 검색 키(Tavily)를 넣으면 찾아 드릴 수 있어요'라고 짧게 쓴다."
+        : searchNote === "off"
+          ? "- 웹 검색은 사용자가 꺼 두었다. 메모 밖 정보가 필요한데 [찾아본 자료]에 없으면 지어내지 말고 '웹 검색을 꺼 두셔서 찾지 않았어요'라고 짧게 쓴다."
+          : "- 이 AI는 직접 웹 검색을 못 한다. 메모 밖 정보가 필요한데 [찾아본 자료]에 없으면 지어내지 말고 '찾아본 자료에 없어서 답하지 못했어요'라고 짧게 쓴다. 자료에 있는 웹 검색 결과는 써도 된다.",
     "- 장소가 필요한데 메모에 없으면 사용자 시간대로 짐작한 도시(Asia/Seoul이면 서울)로 답하고, 그렇게 짐작했다고 밝힌다.",
     "- '어제', '이번 주' 같은 말은 지금 기준이다. 날짜는 '12월 10일(수)'처럼 쓴다.",
     "- 혼잣말 같은 질문(뭐 먹지?)에는 짧고 쓸모 있는 제안을 한다.",
@@ -438,6 +444,7 @@ export function buildAnswerPrompt(qs, body, hits, now = new Date(), { web = fals
     "[이 메모]",
     '"""', here || "(빈 메모)", '"""',
     ...(others.length ? ["", "[다른 메모들]", ...others] : []),
+    ...(facts.length ? ["", "[찾아본 자료]", ...facts.map((f) => [`<${f.title} · 질문 [${f.qi + 1}]용>`, String(f.text || "").slice(0, 2500)].join("\n"))] : []),
     "",
     "[질문]",
     ...qs.map((q, k) => `[${k + 1}] ${q.q}`),

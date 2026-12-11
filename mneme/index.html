@@ -262,6 +262,8 @@ input.mono { font-family: var(--mono); font-size: 0.86rem; }
 fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
 .radio { display: flex; gap: 10px; align-items: flex-start; font-size: 0.92rem; }
 .radio.sub { margin-left: 28px; }
+.sub-block { margin-left: 28px; display: grid; gap: 6px; }
+.sub-block[hidden] { display: none; }
 .radio input { margin-top: 5px; accent-color: var(--accent); }
 .radio small { display: block; color: var(--muted); font-size: 0.8rem; }
 .words { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -465,7 +467,17 @@ body.wide .sheet .handle { display: none; }
       <div class="row" id="tidy-old-wrap" hidden><span class="grow hint" id="tidy-old-text"></span><button class="btn small" id="tidy-old">예전 메모도 정리</button></div>
       <label class="radio"><input type="checkbox" id="smart-related"><span>비슷한 메모 보여 주기 <small>쓰는 중에 비슷한 예전 메모를 메모 아래에 띄워요. 기기 안에서만 찾아서 AI를 쓰지 않아요.</small></span></label>
       <label class="radio"><input type="checkbox" id="smart-answer"><span>?로 끝나는 질문에 답 달기 <small>메모에 <code>어제 날씨가 어땠지?</code>처럼 ?로 끝나는 줄을 적고 잠시 손을 떼면, 그 줄 바로 아래에 AI 답이 <code>&gt;</code>로 달려요. 내 일은 내 메모에서 찾아 답해요. 같은 질문은 한 번만 답하고, 답을 지워도 다시 묻지 않아요.</small></span></label>
-      <label class="radio sub"><input type="checkbox" id="smart-web"><span>메모에 없는 건 웹 검색으로 찾기 <small>날씨·뉴스·영업시간처럼 메모 밖 정보가 필요할 때만 찾아요. Claude·Gemini·OpenAI·OpenRouter 키에서 되고, 찾을 때마다 그 회사 요금이 조금 더 붙어요.</small></span></label>
+      <label class="radio sub"><input type="checkbox" id="smart-web"><span>메모에 없는 건 찾아서 답하기 <small>날씨·미세먼지·환율·다른 도시 시각은 앱이 무료 공개 자료에서 찾아 AI에 같이 보내요. 그 밖의 바깥 정보는 Claude·Gemini·OpenAI·OpenRouter면 그 AI가 직접 검색하고(찾을 때마다 요금이 조금 더 붙어요), 딥시크처럼 검색을 못 하는 AI는 아래 검색 키로 찾아요.</small></span></label>
+      <div class="sub-block" id="search-wrap">
+        <label class="label" for="search-key">검색 키 (고르기)</label>
+        <div class="row">
+          <select id="search-svc" aria-label="검색 서비스"><option value="tavily">Tavily</option><option value="brave">Brave Search</option></select>
+          <input type="password" class="mono grow" id="search-key" placeholder="검색 키를 붙여 넣기" autocomplete="off" spellcheck="false">
+          <button class="btn small" id="search-show" type="button">보기</button>
+          <button class="btn small" id="search-get" type="button">키 받기</button>
+        </div>
+        <p class="hint" id="search-hint"></p>
+      </div>
       <p class="hint" id="answer-note" hidden></p>
       <label class="radio"><input type="checkbox" id="smart-review"><span>돌아보기 알려 주기 <small>저녁 8시 뒤 앱을 열면 하루 돌아보기를, 일요일엔 한 주 돌아보기를 한 번 권해요.</small></span></label>
       <label class="radio"><input type="checkbox" id="smart-keyhint"><span>키가 없을 때 알려 주기 <small>AI 키가 없어서 질문에 답하거나 정리하지 못하면 메모 아래에 짧게 알려요.</small></span></label>

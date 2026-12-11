@@ -17,6 +17,8 @@ contextBridge.exposeInMainWorld("quickmemoDesktop", {
   openExternal: (url) => ipcRenderer.invoke("qm-open", String(url)),
   remind: (r) => ipcRenderer.invoke("qm-remind", { title: String((r && r.title) || ""), at: Number(r && r.at), memoId: String((r && r.memoId) || "") }),
   fetchPage: (url) => ipcRenderer.invoke("qm-fetch", String(url)), // 공유·붙여 넣은 링크의 웹 페이지 → { url, html } | { error }
+  // 검색 키로 찾기 (Tavily·Brave 주소만): { method, url, headers, body } → { status, json } | { error }
+  searchApi: (r) => ipcRenderer.invoke("qm-search", { method: String((r && r.method) || "GET"), url: String((r && r.url) || ""), headers: (r && r.headers) || {}, body: r && r.body ? String(r.body) : "" }),
   readClipboard: () => ipcRenderer.invoke("qm-clip-read"),
   // 고른 폴더에 자동 저장: pickFolder() → { name, ok } | null, folderWrite({ name, text }) → { ok } | { error }
   pickFolder: () => ipcRenderer.invoke("qm-folder-pick"),
