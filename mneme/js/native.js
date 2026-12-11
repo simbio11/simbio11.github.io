@@ -1,5 +1,5 @@
 // Mneme 앱 연결 — 안드로이드 앱(Capacitor)과 컴퓨터 앱(Electron) 안에서만 일하고, 웹(PWA)에서는 아무것도 하지 않는다.
-// 안드로이드 앱 쪽에는 QuickMemo(직접 만든 것: 위젯·공유·캘린더·링크·받아쓰기·복사·뒤로 가기)와 LocalNotifications(알림)가 있다.
+// 안드로이드 앱 쪽에는 QuickMemo(직접 만든 것: 위젯·공유·캘린더·링크·받아쓰기·복사·웹 페이지 받기·뒤로 가기)와 LocalNotifications(알림)가 있다.
 // 컴퓨터 앱은 preload가 window.quickmemoDesktop을 넣어 준다 (링크 열기·알림·파일 저장·단축키로 새 메모).
 //
 // 앱이 화면에 넣어 주는 연결 코드는 플러그인을 window.Capacitor.Plugins 아래에 둔다.
@@ -38,6 +38,8 @@ const FEATURES = {
   files: () => (D ? typeof D.saveFile === "function" : hasMethod("QuickMemo", "saveFile")),
   share: () => hasMethod("QuickMemo", "shareText"),
   copy: () => hasMethod("QuickMemo", "copyText"),
+  fetch: () => (D ? typeof D.fetchPage === "function" : hasMethod("QuickMemo", "fetchUrl")),
+  clipboard: () => (D ? typeof D.readClipboard === "function" : hasMethod("QuickMemo", "readClipboard")),
   keyboard: () => hasMethod("QuickMemo", "showKeyboard"),
   back: () => hasMethod("QuickMemo", "exitApp"),
 };
@@ -129,6 +131,17 @@ export const native = {
   async share(title, text) { await need("QuickMemo").shareText({ title, text }); },
   // 클립보드에 복사 (앱 화면에서는 웹 복사가 막힐 때가 있다)
   async copy(text) { await need("QuickMemo").copyText({ text }); },
+  // 클립보드의 글 (웹의 붙여 넣기 권한 창 없이)
+  async readClipboard() {
+    const r = D ? await D.readClipboard() : await need("QuickMemo").readClipboard();
+    return (r && r.text) || "";
+  },
+  // 웹 페이지를 받아 온다 (앱은 브라우저의 CORS 제한이 없다) → { url, html }
+  async fetchPage(url) {
+    const r = D ? await D.fetchPage(url) : await need("QuickMemo").fetchUrl({ url });
+    if (!r || r.error) throw new Error((r && r.error) || "페이지를 받아 오지 못했어요");
+    return { url: r.url || url, html: r.html || "" };
+  },
   // 메모 칸에 커서를 둔 뒤 키보드를 올린다
   async keyboard() { await need("QuickMemo").showKeyboard(); },
   // 맨 처음 화면에서 뒤로 가기: 앱을 뒤로 보낸다

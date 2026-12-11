@@ -30,7 +30,13 @@ import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import androidx.activity.result.ActivityResult;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.InetAddress;
+import java.net.URL;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -39,6 +45,8 @@ import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
 import java.util.TimeZone;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 웹 화면(js/native.js)이 부르는 Mneme 전용 기능.
@@ -49,7 +57,9 @@ import java.util.TimeZone;
  * - speechStart / speechStop / "speech" 이벤트: 휴대폰 음성 인식으로 받아쓰기 (멈추기 전까지 계속)
  * - saveFile: 파일로 저장 (어디에 둘지 휴대폰 '파일' 화면에서 고른다)
  * - shareText: 다른 앱으로 보내기
- * - copyText: 클립보드에 복사
+ * - copyText / readClipboard: 클립보드에 복사 / 클립보드 글 읽기
+ * - fetchUrl: 공유받은 웹 페이지를 받아 온다 (AI 요약·정리용, http·https만)
+ * - '공유' 와 글자 선택 메뉴(PROCESS_TEXT)로 받은 글은 "share" 할 일로 넘긴다
  * - showKeyboard: 메모 칸에 키보드를 올린다
  * - "back" 이벤트 / exitApp: 뒤로 가기 버튼은 웹 화면이 먼저 처리하고(시트 닫기 등), 더 갈 곳이 없으면 앱을 뒤로 보낸다
  */
@@ -102,6 +112,95 @@ public class QuickMemoPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void readClipboard(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            try {
+                ClipboardManager cm = (ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
+                String text = "";
+                if (cm != null && cm.hasPrimaryClip() && cm.getPrimaryClip() != null && cm.getPrimaryClip().getItemCount() > 0) {
+                    CharSequence t = cm.getPrimaryClip().getItemAt(0).coerceToText(getContext());
+                    if (t != null) text = t.toString();
+                }
+                JSObject r = new JSObject();
+                r.put("text", text);
+                call.resolve(r);
+            } catch (Exception e) {
+                call.reject("클립보드를 읽지 못했어요");
+            }
+        });
+    }
+
+    // ---- 웹 페이지 받아 오기 (화면 밖 스레드에서). 앱 안에서는 브라우저의 CORS 제한이 없어 어느 사이트든 읽을 수 있다
+    private static final int FETCH_MAX = 3 * 1024 * 1024;
+    private static final Pattern META_CHARSET = Pattern.compile("<meta[^>]+charset\\s*=\\s*[\"']?([\\w-]+)", Pattern.CASE_INSENSITIVE);
+
+    @PluginMethod
+    public void fetchUrl(PluginCall call) {
+        String start = call.getString("url", "");
+        new Thread(() -> {
+            HttpURLConnection c = null;
+            try {
+                URL url = new URL(start);
+                int hops = 0;
+                while (true) {
+                    String proto = url.getProtocol();
+                    if (!"http".equals(proto) && !"https".equals(proto)) throw new Exception("http·https 주소만 읽을 수 있어요");
+                    InetAddress ip = InetAddress.getByName(url.getHost());
+                    if (ip.isLoopbackAddress() || ip.isSiteLocalAddress() || ip.isLinkLocalAddress() || ip.isAnyLocalAddress()) {
+                        throw new Exception("이 기기나 집 안 네트워크 주소는 읽지 않아요");
+                    }
+                    c = (HttpURLConnection) url.openConnection();
+                    c.setInstanceFollowRedirects(false);
+                    c.setConnectTimeout(10000);
+                    c.setReadTimeout(15000);
+                    c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 (KHTML, like Gecko) Chrome Mobile Safari/537.36 Mneme");
+                    c.setRequestProperty("Accept", "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5");
+                    c.setRequestProperty("Accept-Language", "ko-KR,ko;q=0.9,en;q=0.7");
+                    int code = c.getResponseCode();
+                    if (code >= 300 && code < 400 && c.getHeaderField("Location") != null && hops < 5) {
+                        url = new URL(url, c.getHeaderField("Location"));
+                        c.disconnect();
+                        hops++;
+                        continue;
+                    }
+                    if (code >= 400) throw new Exception("페이지를 열지 못했어요 (" + code + ")");
+                    break;
+                }
+                String ctype = c.getContentType() == null ? "" : c.getContentType();
+                if (!ctype.isEmpty() && !ctype.startsWith("text/") && !ctype.contains("html") && !ctype.contains("xml")) {
+                    throw new Exception("글로 된 페이지가 아니에요 (" + ctype + ")");
+                }
+                ByteArrayOutputStream buf = new ByteArrayOutputStream();
+                try (InputStream in = c.getInputStream()) {
+                    byte[] b = new byte[16384];
+                    int n;
+                    while ((n = in.read(b)) > 0 && buf.size() < FETCH_MAX) buf.write(b, 0, n);
+                }
+                byte[] bytes = buf.toByteArray();
+                String cs = null;
+                Matcher m = Pattern.compile("charset=([\\w-]+)", Pattern.CASE_INSENSITIVE).matcher(ctype);
+                if (m.find()) cs = m.group(1);
+                if (cs == null) {
+                    String head = new String(bytes, 0, Math.min(bytes.length, 4096), StandardCharsets.ISO_8859_1);
+                    Matcher mm = META_CHARSET.matcher(head);
+                    if (mm.find()) cs = mm.group(1);
+                }
+                Charset charset = StandardCharsets.UTF_8;
+                try { if (cs != null) charset = Charset.forName(cs); } catch (Exception ignore) { /* 모르는 이름이면 UTF-8 */ }
+                JSObject r = new JSObject();
+                r.put("url", url.toString());
+                r.put("html", new String(bytes, charset));
+                call.resolve(r);
+            } catch (Exception e) {
+                String msg = e.getMessage();
+                call.reject(msg != null && !msg.isEmpty() && !msg.contains("://") ? msg : "페이지를 받아 오지 못했어요");
+            } finally {
+                if (c != null) c.disconnect();
+            }
+        }).start();
+    }
+
+    @PluginMethod
     public void showKeyboard(PluginCall call) {
         getActivity().runOnUiThread(() -> {
             WebView wv = getBridge().getWebView();
@@ -134,6 +233,15 @@ public class QuickMemoPlugin extends Plugin {
             a.put("type", act);
             String id = intent.getStringExtra(EXTRA_ID);
             if (id != null) a.put("id", id);
+        } else if (Intent.ACTION_PROCESS_TEXT.equals(intent.getAction())) {
+            // 다른 앱에서 글자를 고른 뒤 메뉴의 [Mneme AI]
+            CharSequence text = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT);
+            if (text != null && !text.toString().trim().isEmpty()) {
+                a = new JSObject();
+                a.put("type", "share");
+                a.put("text", text.toString().trim());
+                a.put("from", "select");
+            }
         } else if (Intent.ACTION_SEND.equals(intent.getAction())) {
             String type = intent.getType();
             if (type != null && type.startsWith("text/")) {

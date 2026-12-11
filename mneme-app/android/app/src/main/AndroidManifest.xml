@@ -23,9 +23,16 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- 다른 앱에서 '공유' → Mneme: 받은 글로 새 메모 -->
+            <!-- 다른 앱에서 '공유' → Mneme: 받은 글·링크를 AI로 요약·정리해 메모로 저장하거나 복사 -->
             <intent-filter android:label="@string/share_label">
                 <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+
+            <!-- 다른 앱에서 글자를 고르면 뜨는 메뉴 → [Mneme AI] -->
+            <intent-filter android:label="@string/process_label">
+                <action android:name="android.intent.action.PROCESS_TEXT" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>

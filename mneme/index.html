@@ -181,6 +181,10 @@ fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
 }
 .sheet .handle { justify-self: center; width: 40px; height: 4px; border-radius: 2px; background: var(--line); }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.sheet textarea { width: 100%; font: inherit; font-size: 0.92rem; line-height: 1.55; color: var(--ink); background: var(--sub); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; resize: vertical; min-height: 4.8em; max-height: 34vh; }
+.sheet textarea.out { min-height: 9em; max-height: 42vh; }
+.check { display: flex; gap: 8px; align-items: center; font-size: 0.86rem; color: var(--muted); }
+.check input { accent-color: var(--accent); }
 pre.src { margin: 0; font-family: var(--mono); font-size: 0.8rem; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--sub); border: 1px solid var(--line); border-radius: 10px; padding: 12px; max-height: 45vh; overflow: auto; }
 audio { width: 100%; }
 
@@ -228,6 +232,9 @@ body.wide .sheet .handle { display: none; }
       <button class="btn iconbtn" id="btn-mic" aria-label="말로 입력">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0"></path><path d="M12 18v3"></path></svg>
       </button>
+      <button class="btn iconbtn" id="btn-import" aria-label="붙여 넣어 AI로 요약·정리" title="붙여 넣어 AI로 요약·정리">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="3" width="8" height="4" rx="1"></rect><path d="M16 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"></path><path d="M9 13h6M9 17h4"></path></svg>
+      </button>
       <button class="btn" id="btn-ai">AI 정리</button>
       <button class="btn iconbtn" id="btn-more" aria-label="더 보기">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"></circle><circle cx="12" cy="12" r="2"></circle><circle cx="19" cy="12" r="2"></circle></svg>
@@ -270,6 +277,8 @@ body.wide .sheet .handle { display: none; }
         <li>바로 걸기·찾기: 전화번호, 메일, 링크, 주소, 계좌번호를 알아봐요.</li>
         <li><code>/</code>로 빠른 입력 (<code>/오늘</code> <code>/할일</code> <code>/표</code> <code>/가계부</code>), <code>#태그</code>, <code>[[메모 제목]]</code>으로 다른 메모 잇기</li>
         <li><code>@</code>로 AI에게: <code>@요약</code> <code>@할일</code> <code>@일정</code> <code>@번역 일본어</code> <code>@맞춤법</code> 또는 <code>@아무 질문</code> → 엔터(또는 [AI에게 보내기])를 누르면 그 자리에 <b>AI 수정본</b>이 떠요. [적용]이나 [되돌리기]를 고르세요.</li>
+        <li>@명령마다 답하는 꼴이 달라요: <code>@설명 사과</code>처럼 낱말을 주면 전자사전처럼, 문장이면 백과사전처럼. <code>@사전</code> <code>@비교</code> <code>@장단점</code> <code>@퀴즈</code> <code>@답장</code> <code>@태그</code>도 있어요. 질문도 '방법·추천·비교·이유' 같은 물음에 맞춰 답해요.</li>
+        <li>가져와서 AI로: 다른 앱에서 글을 고르거나 [공유 → Mneme]를 누르면(웹 페이지 링크도) 요약·정리 노트·핵심 문장·할 일·일정·번역·다듬기·답장 쓰기를 골라 <b>메모로 저장</b>하거나 <b>복사</b>해 다른 데 붙여 넣을 수 있어요. 위의 클립보드 단추로 붙여 넣어도 돼요.</li>
       </ul>
       <div class="row"><button class="btn small" id="try-features">기능 둘러보기 메모 만들기</button></div>
     </div>
@@ -403,6 +412,32 @@ body.wide .sheet .handle { display: none; }
     <span class="grow"></span>
     <button class="btn" id="ai-stop" hidden>멈추기</button>
     <button class="btn primary" id="ai-run">정리하기</button>
+  </div>
+</div>
+
+<div class="sheet" id="share-sheet" role="dialog" aria-labelledby="share-h" hidden>
+  <span class="handle" aria-hidden="true"></span>
+  <h2 id="share-h">가져와서 AI로</h2>
+  <div class="hint" id="share-src"></div>
+  <textarea id="share-text" rows="4" aria-label="가져온 글" placeholder="여기에 글이나 링크를 붙여 넣어요. 다른 앱에서 [공유 → Mneme]로 보내도 돼요." spellcheck="false"></textarea>
+  <div class="row"><button class="btn small" id="share-paste">클립보드 붙여 넣기</button><span class="grow"></span><span class="hint" id="share-count"></span></div>
+  <div class="chips" id="share-acts" role="group" aria-label="할 일"></div>
+  <input type="text" id="share-arg" hidden aria-label="덧붙일 요청">
+  <div class="hint" id="share-using"></div>
+  <div class="msg" id="share-msg" aria-live="polite"></div>
+  <textarea class="out" id="share-result" aria-label="AI 결과 (고쳐 쓸 수 있어요)" spellcheck="false" hidden></textarea>
+  <label class="check" id="share-keep-wrap" hidden><input type="checkbox" id="share-keep"> 원문도 접어서 함께 저장</label>
+  <div class="row" id="share-done" hidden>
+    <button class="btn" id="share-copy">복사</button>
+    <button class="btn" id="share-send" hidden>보내기</button>
+    <span class="grow"></span>
+    <button class="btn primary" id="share-save">메모로 저장</button>
+  </div>
+  <div class="row">
+    <button class="btn" id="share-close">닫기</button>
+    <span class="grow"></span>
+    <button class="btn" id="share-stop" hidden>멈추기</button>
+    <button class="btn primary" id="share-run">요약하기</button>
   </div>
 </div>
 

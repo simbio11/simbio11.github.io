@@ -16,5 +16,7 @@ contextBridge.exposeInMainWorld("quickmemoDesktop", {
   takeAction: () => ipcRenderer.invoke("qm-take-action"),
   openExternal: (url) => ipcRenderer.invoke("qm-open", String(url)),
   remind: (r) => ipcRenderer.invoke("qm-remind", { title: String((r && r.title) || ""), at: Number(r && r.at), memoId: String((r && r.memoId) || "") }),
+  fetchPage: (url) => ipcRenderer.invoke("qm-fetch", String(url)), // 공유·붙여 넣은 링크의 웹 페이지 → { url, html } | { error }
+  readClipboard: () => ipcRenderer.invoke("qm-clip-read"),
   saveFile: (r) => ipcRenderer.invoke("qm-save", { name: String((r && r.name) || ""), text: String((r && r.text) || "") }),
 });

@@ -1,5 +1,6 @@
 // Mneme AI 연결 — 사용자가 넣은 키로 여러 회사의 모델을 부른다(키는 이 브라우저에만 있다).
 // cfg = { key, base }
+import { harnessFor, freeHarness, harnessLines } from "./harness.js";
 
 export const PROVIDERS = {
   deepseek: { label: "DeepSeek", kind: "openai", base: "https://api.deepseek.com", suggest: ["deepseek-chat", "deepseek-reasoner"] },
@@ -404,12 +405,14 @@ export function buildAskPrompt(ai, memo, now) {
   let ask = p ? p.ask.replace("{arg}", ai.arg || p.arg || "").trim() : ai.text;
   if (p && ai.arg && !p.ask.includes("{arg}")) ask += `\n덧붙인 요청: ${ai.arg}`;
   const m = String(memo || "").trim();
+  // 명령마다(자유 질문이면 질문의 종류마다) 답의 꼴이 다르다
+  const h = p ? harnessFor(p, ai.arg) : freeHarness(ai.text);
   const how = p
     ? p.mode === "edit"
       ? ["- 고친 메모 전체만 쓴다. 메모에 없던 설명이나 덧붙이는 말은 쓰지 않는다."]
       : ["- 메모의 @줄 자리에 들어갈 내용만 쓴다."]
     : [
-      `- 요청이 메모 전체를 고치는 일(고쳐 쓰기, 말투 바꾸기, 줄이기, 번역 등)이면 첫 줄에 ${EDIT_MARK}이라고만 쓰고, 다음 줄부터 고친 메모 전체를 쓴다.`,
+      `- 요청이 메모 전체를 고치는 일(고쳐 쓰기, 말투 바꾸기, 줄이기, 번역 등)이면 첫 줄에 ${EDIT_MARK}이라고만 쓰고, 다음 줄부터 고친 메모 전체를 쓴다. 이때는 아래 [답의 꼴]을 따르지 않는다.`,
       "- 그 밖의 요청(질문, 새로 쓰기, 뽑아내기 등)이면 메모의 @줄 자리에 들어갈 내용만 쓴다.",
     ];
   return [
@@ -418,10 +421,12 @@ export function buildAskPrompt(ai, memo, now) {
     "",
     "규칙",
     "- 결과만 쓴다. 인사, '물론이죠' 같은 말, 요청을 되풀이하는 말, 끝인사는 쓰지 않는다.",
-    "- 메모에 바로 붙여 넣을 수 있게 짧고 깔끔하게 쓴다. 굵게(**), 제목(#) 같은 꾸밈은 쓰지 않고, 목록은 '- '로 쓴다.",
+    "- 메모에 바로 붙여 넣을 수 있게 깔끔하게 쓴다. 굵게(**), 제목(#) 같은 꾸밈은 쓰지 않고, 목록은 '- '로 쓴다.",
     ...how,
     "- 따로 말이 없으면 한국어로 답한다.",
     "- 모르는 사실은 지어내지 않는다. 오늘 날씨, 시세처럼 지금 알 수 없는 정보는 알 수 없다고 짧게 말한다.",
+    "",
+    ...harnessLines(h),
     "",
     "[메모]",
     '"""', m ? m.slice(0, 16000) : "(빈 메모)", '"""',

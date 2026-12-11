@@ -13,5 +13,6 @@
     <string name="widget_new">새 메모</string>
     <string name="widget_voice">말로 입력</string>
     <string name="widget_empty">아직 메모가 없어요.\n눌러서 첫 메모를 써 보세요.</string>
-    <string name="share_label">Mneme에 저장</string>
+    <string name="share_label">Mneme (AI 정리·저장)</string>
+    <string name="process_label">Mneme AI</string>
 </resources>

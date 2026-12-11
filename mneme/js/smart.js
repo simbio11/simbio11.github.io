@@ -4,7 +4,7 @@
 //   { type: "append", text }            줄 끝에 붙이기
 //   { type: "insert", at, text }        줄 안 위치에 끼우기
 //   { type: "replace", from, to, text } 줄 안 범위 바꾸기
-//   { type: "open", url } / { type: "copy", text } / { type: "memo", title } / { type: "ask" } / { type: "reroll" }
+//   { type: "open", url } / { type: "import", url } (가져와서 AI로) / { type: "copy", text } / { type: "memo", title } / { type: "ask" } / { type: "reroll" }
 
 import { readAmount } from "./calc.js";
 
@@ -316,19 +316,25 @@ export function slashMatches(prefix) {
 // mode: add = @줄 자리에 답을 넣는다, edit = 메모 전체를 고친 글로 바꿔 보여 준다
 // hint: @명령만 쓰고 내용을 비워 둔 동안 줄 끝에 보이는 안내
 export const AI_PRESETS = [
-  { key: "요약", desc: "핵심 요약", mode: "add", ask: "위 메모를 핵심만 3~5줄로 요약해 줘. 한 줄에 하나씩 '- '로." },
-  { key: "할일", desc: "할 일 뽑기", mode: "add", ask: "위 메모에서 해야 할 일만 뽑아 '- [ ] 할 일' 목록으로 써 줘. 담당이나 기한이 나오면 뒤에 붙여." },
-  { key: "일정", desc: "일정 뽑기", mode: "add", ask: "위 메모에서 날짜나 시간이 있는 일정을 모두 뽑아 한 줄에 하나씩 'YYYY.MM.DD HH:MM 제목' 형식으로 써 줘. 시간이 없으면 'YYYY.MM.DD 제목'. '내일', '다음주 화요일' 같은 말은 오늘 날짜를 기준으로 실제 날짜로 바꿔." },
-  { key: "맞춤법", desc: "맞춤법 고치기", mode: "edit", ask: "위 메모의 맞춤법과 띄어쓰기만 고친 전체 글을 써 줘. 내용과 말투, 줄 바꿈은 그대로 둬." },
-  { key: "번역", desc: "번역하기", mode: "edit", ask: "위 메모 전체를 {arg}로 자연스럽게 번역한 글을 써 줘. 줄 바꿈은 그대로 둬.", arg: "영어", hint: "어느 말로? (비우면 영어)" },
+  { key: "요약", desc: "핵심 요약", mode: "add", ask: "위 메모를 핵심만 요약해 줘. {arg}", arg: "" },
+  { key: "할일", desc: "할 일 뽑기", mode: "add", ask: "위 메모에서 해야 할 일만 뽑아 줘. {arg}", arg: "" },
+  { key: "일정", desc: "일정 뽑기", mode: "add", ask: "위 메모에서 날짜나 시간이 있는 일정을 모두 뽑아 줘. {arg}", arg: "" },
+  { key: "맞춤법", desc: "맞춤법 고치기", mode: "edit", ask: "위 메모의 맞춤법과 띄어쓰기만 고친 전체 글을 써 줘." },
+  { key: "번역", desc: "번역하기", mode: "edit", ask: "위 메모 전체를 {arg}로 번역한 글을 써 줘.", arg: "영어", hint: "어느 말로? (비우면 영어)" },
   { key: "다듬기", desc: "읽기 좋게 다듬기", mode: "edit", ask: "위 메모를 뜻은 그대로 두고 읽기 좋게 다듬은 전체 글을 써 줘. {arg}", arg: "", hint: "어떻게? (비워도 돼요)" },
-  { key: "이어쓰기", desc: "이어서 쓰기", mode: "add", ask: "위 메모의 마지막 부분에서 자연스럽게 이어지는 글을 3~5문장 써 줘. 이어지는 글만. {arg}", arg: "" },
-  { key: "제목", desc: "제목 짓기", mode: "add", ask: "위 메모에 어울리는 짧은 제목 후보 3개를 한 줄에 하나씩 써 줘." },
-  { key: "표", desc: "표로 만들기", mode: "add", ask: "위 메모의 내용을 마크다운 표로 정리해 줘." },
-  { key: "아이디어", desc: "아이디어 더하기", mode: "add", ask: "위 메모와 관련된 새 아이디어 5개를 '- ' 목록으로 써 줘. {arg}", arg: "", hint: "무엇에 대해? (비우면 이 메모)" },
-  { key: "메일", desc: "메일·문자 초안", mode: "add", ask: "위 메모 내용으로 보낼 메일(또는 문자) 초안을 정중하게 써 줘. {arg}", arg: "", hint: "누구에게, 무슨 내용? (비워도 돼요)" },
-  { key: "설명", desc: "쉽게 설명", mode: "add", ask: "{arg}를 중학생도 알 수 있게 쉽게 설명해 줘.", arg: "위 메모의 내용", hint: "무엇을? (비우면 이 메모)" },
-  { key: "계산", desc: "말로 하는 계산", mode: "add", ask: "다음을 계산해 줘. 식과 답을 짧게: {arg}", arg: "위 메모의 숫자들", hint: "무엇을? (비우면 메모 숫자)" },
+  { key: "이어쓰기", desc: "이어서 쓰기", mode: "add", ask: "위 메모의 마지막 부분에서 자연스럽게 이어지는 글을 써 줘. {arg}", arg: "" },
+  { key: "제목", desc: "제목 짓기", mode: "add", ask: "위 메모에 어울리는 제목 후보를 지어 줘." },
+  { key: "표", desc: "표로 만들기", mode: "add", ask: "위 메모의 내용을 표로 정리해 줘. {arg}", arg: "" },
+  { key: "아이디어", desc: "아이디어 더하기", mode: "add", ask: "{arg}와 관련된 새 아이디어를 내 줘.", arg: "위 메모", hint: "무엇에 대해? (비우면 이 메모)" },
+  { key: "메일", desc: "메일·문자 초안", mode: "add", ask: "위 메모 내용으로 보낼 메일(또는 문자) 초안을 써 줘. {arg}", arg: "", hint: "누구에게, 무슨 내용? (카톡·문자면 짧게)" },
+  { key: "답장", desc: "받은 메시지에 답장", mode: "add", ask: "위 메모에 있는 받은 메시지에 보낼 답장을 써 줘. {arg}", arg: "", hint: "어떤 답? (비워도 돼요)" },
+  { key: "설명", desc: "설명·사전 찾기", mode: "add", ask: "설명할 것: {arg}", arg: "위 메모의 내용", hint: "무엇을? (낱말이면 사전처럼)" },
+  { key: "사전", desc: "사전 찾기", mode: "add", ask: "표제어: {arg}", arg: "위 메모에서 가장 중요한 낱말 하나", hint: "어떤 낱말? (영어도 돼요)" },
+  { key: "비교", desc: "비교표", mode: "add", ask: "{arg}를 비교해 줘.", arg: "위 메모에 나온 선택지들", hint: "무엇과 무엇? (비우면 메모 속 선택지)" },
+  { key: "장단점", desc: "장단점 따져 보기", mode: "add", ask: "{arg}의 장단점을 따져 줘.", arg: "위 메모의 계획", hint: "무엇의? (비우면 이 메모)" },
+  { key: "퀴즈", desc: "외우기 문제", mode: "add", ask: "위 메모로 복습 문제를 내 줘. {arg}", arg: "" },
+  { key: "태그", desc: "태그 달기", mode: "add", ask: "위 메모에 어울리는 태그를 달아 줘." },
+  { key: "계산", desc: "말로 하는 계산", mode: "add", ask: "다음을 계산해 줘: {arg}", arg: "위 메모의 숫자들", hint: "무엇을? (비우면 메모 숫자)" },
 ];
 // '@할'처럼 명령을 덜 쓴 줄 → 이어질 명령(@할일). 엔터를 치면 보내지 않고 명령을 채운다
 export function aiCompletion(line) {
@@ -449,6 +455,7 @@ export function detectLine(line, ctx) {
     let host = url;
     try { host = new URL(url).hostname.replace(/^www\./, ""); } catch { /* 그대로 */ }
     out.chips.push({ label: `열기 · ${host}`, act: { type: "open", url } });
+    if (/^https?:/i.test(url)) out.chips.push({ label: "AI로 요약·정리", act: { type: "import", url } });
   }
   for (const m of line.matchAll(EMAIL_RE)) {
     out.marks.push([m.index, m.index + m[0].length, "link"]);
