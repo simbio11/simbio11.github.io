@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 웹 화면(index.html)과 같은 색: 신화 시리즈 공통 바탕(양피지·상아·먹) + Mneme 파랑 -->
-    <color name="qm_brand">#3A5F94</color>
-    <color name="qm_bg">#F4F0E6</color>
-    <color name="qm_surface">#FFFDF8</color>
-    <color name="qm_ink">#1E1B16</color>
-    <color name="qm_muted">#6B6356</color>
-    <color name="qm_line">#E2DACA</color>
-    <color name="qm_soft">#E6ECF4</color>
+    <!-- 웹 화면(index.html)과 같은 색: "오로라" 테마 — 라벤더빛 흰 바탕 + 선명한 보라 -->
+    <color name="qm_brand">#6B47FF</color>
+    <color name="qm_bg">#F5F3FC</color>
+    <color name="qm_surface">#FFFFFF</color>
+    <color name="qm_ink">#18142E</color>
+    <color name="qm_muted">#5D5878</color>
+    <color name="qm_line">#E3DFF2</color>
+    <color name="qm_soft">#EDE8FF</color>
     <color name="qm_on_brand">#FFFFFF</color>
-    <color name="colorPrimary">#3A5F94</color>
-    <color name="colorPrimaryDark">#2B476E</color>
-    <color name="colorAccent">#3A5F94</color>
+    <color name="colorPrimary">#6B47FF</color>
+    <color name="colorPrimaryDark">#4C3DE0</color>
+    <color name="colorAccent">#6B47FF</color>
 </resources>

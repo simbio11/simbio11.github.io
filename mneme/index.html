@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
-<meta name="theme-color" content="#f4f0e6" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#11100d" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f5f3fc" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0c0a18" media="(prefers-color-scheme: dark)">
 <title>Mneme</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="favicon-64.png" type="image/png" sizes="64x64">
@@ -15,21 +15,23 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600&text=Mneme&display=swap">
 <style>
 /* 한 손 메모장: 위에 도구 줄, 가운데 메모 한 장, 키보드 바로 위에 제안 줄 */
-/* Mneme 테마 — 신화 시리즈(미다스·Mneme·헬리오스)와 같은 집안: 양피지 바탕, 상아 카드, 먹색 글씨.
-   강조색만 앱마다 다르고, Mneme는 아이콘 머리띠의 청금석 파랑. 경고는 붉은 흙빛(도기).
-   2026-12 다듬기: 색·그림자·둥글기·움직임을 토큰으로 묶고, 버튼·카드·시트에 절제된 모션을 넣었다
-   (움직임 줄이기 설정을 켜면 모두 멈춘다) */
+/* Mneme 테마 "오로라" (2026-12): 기억의 여신 므네메 — 밤하늘의 보랏빛과 청록 오로라.
+   라이트는 라벤더빛 흰 바탕에 선명한 보라, 다크는 깊은 남보라 밤에 밝은 보라·청록.
+   강조는 보라→남색(→청록) 그라데이션. 글자 대비는 WCAG AA(4.5:1) 이상으로 맞췄다.
+   색·그림자·둥글기·움직임은 토큰으로 묶었고, 움직임 줄이기 설정을 켜면 모든 움직임이 멈춘다 */
 :root {
   /* 색 */
-  --bg: #f4f0e6; --surface: #fffdf9; --raise: #faf6ee; --sub: #f0eadd; --ink: #1d1a15; --muted: #6a6254; --line: #e4dccc; --line-2: #d3c8b2;
-  --ghost: #958b78; --accent: #33598f; --accent-2: #284a79; --accent-ink: #ffffff; --soft: #e5ecf5; --ring: rgba(51, 89, 143, 0.24); --aip: #dcefdf;
-  --warn: #a15c14; --rec: #b4432f; --rec-ink: #ffffff; --rec-ring: rgba(180, 67, 47, 0.24); --rec-soft: rgba(180, 67, 47, 0.08); --ok: #2e6b47;
-  --tab-on: #fffdf9; --glass: rgba(255, 253, 249, 0.84); --glow: rgba(51, 89, 143, 0.085); --scrim: rgba(24, 20, 14, 0.38);
-  /* 그림자: 따뜻한 갈색 빛으로 얕게 → 깊게 */
-  --sh-1: 0 1px 2px rgba(64, 48, 22, 0.06), 0 1px 1px rgba(64, 48, 22, 0.03);
-  --sh-2: 0 6px 18px -6px rgba(64, 48, 22, 0.16), 0 2px 4px rgba(64, 48, 22, 0.05);
-  --sh-3: 0 28px 64px -20px rgba(40, 30, 14, 0.38), 0 10px 24px -10px rgba(40, 30, 14, 0.18);
-  --sh-in: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  --bg: #f5f3fc; --surface: #ffffff; --raise: #faf9ff; --sub: #f0edfa; --ink: #18142e; --muted: #5d5878; --line: #e3dff2; --line-2: #cdc6e8;
+  --ghost: #8a84a6; --accent: #6b47ff; --accent-2: #5733f0; --accent-3: #4c3de0; --cyan: #0e9fb3; --accent-ink: #ffffff;
+  --soft: #ede8ff; --ring: rgba(107, 71, 255, 0.24); --aip: #d9f5e8;
+  --warn: #b45309; --rec: #d0314f; --rec-ink: #ffffff; --rec-ring: rgba(208, 49, 79, 0.24); --rec-soft: rgba(208, 49, 79, 0.07); --ok: #0f7a55;
+  --tab-on: #ffffff; --glass: rgba(255, 255, 255, 0.78); --scrim: rgba(22, 14, 56, 0.34);
+  --glow-a: rgba(107, 71, 255, 0.16); --glow-b: rgba(14, 159, 179, 0.12);
+  /* 그림자: 보랏빛이 살짝 도는 그림자 */
+  --sh-1: 0 1px 2px rgba(44, 28, 120, 0.07), 0 1px 1px rgba(44, 28, 120, 0.03);
+  --sh-2: 0 8px 22px -8px rgba(44, 28, 120, 0.2), 0 2px 4px rgba(44, 28, 120, 0.05);
+  --sh-3: 0 30px 70px -22px rgba(36, 20, 100, 0.4), 0 10px 24px -10px rgba(36, 20, 100, 0.18);
+  --sh-in: inset 0 1px 0 rgba(255, 255, 255, 0.8);
   /* 둥글기 */
   --r-sm: 9px; --r-md: 12px; --r-lg: 16px; --r-xl: 22px;
   /* 움직임 */
@@ -43,12 +45,14 @@
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #11100d; --surface: #1b1915; --raise: #221f1a; --sub: #25221c; --ink: #eee8dc; --muted: #9c937f; --line: #322e27; --line-2: #464035;
-    --ghost: #7e7665; --accent: #6c9ce0; --accent-2: #86afe9; --accent-ink: #0d1420; --soft: #1c2638; --ring: rgba(108, 156, 224, 0.34); --aip: #183426;
-    --warn: #e6a457; --rec: #ef7b66; --rec-ink: #1d0b09; --rec-ring: rgba(239, 123, 102, 0.3); --rec-soft: rgba(239, 123, 102, 0.1); --ok: #6cc49a;
-    --tab-on: #2e2a23; --glass: rgba(27, 25, 21, 0.82); --glow: rgba(108, 156, 224, 0.09); --scrim: rgba(0, 0, 0, 0.55);
-    --sh-1: 0 1px 2px rgba(0, 0, 0, 0.35); --sh-2: 0 8px 22px -8px rgba(0, 0, 0, 0.6), 0 2px 4px rgba(0, 0, 0, 0.3);
-    --sh-3: 0 30px 70px -20px rgba(0, 0, 0, 0.75), 0 10px 24px -10px rgba(0, 0, 0, 0.5); --sh-in: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    --bg: #0c0a18; --surface: #161328; --raise: #1d1934; --sub: #1e1a37; --ink: #eeebff; --muted: #a49fc2; --line: #2b2650; --line-2: #3e3770;
+    --ghost: #7d78a0; --accent: #9d8bff; --accent-2: #b3a5ff; --accent-3: #7aa2ff; --cyan: #4fd6e6; --accent-ink: #110c2a;
+    --soft: #241f48; --ring: rgba(157, 139, 255, 0.36); --aip: #10332a;
+    --warn: #f5b04f; --rec: #ff7a93; --rec-ink: #2a0710; --rec-ring: rgba(255, 122, 147, 0.3); --rec-soft: rgba(255, 122, 147, 0.1); --ok: #4fd1a0;
+    --tab-on: #2b2554; --glass: rgba(22, 19, 40, 0.78); --scrim: rgba(0, 0, 0, 0.6);
+    --glow-a: rgba(124, 92, 255, 0.26); --glow-b: rgba(40, 200, 220, 0.14);
+    --sh-1: 0 1px 2px rgba(0, 0, 0, 0.4); --sh-2: 0 8px 24px -8px rgba(0, 0, 0, 0.65), 0 2px 4px rgba(0, 0, 0, 0.3);
+    --sh-3: 0 30px 70px -20px rgba(0, 0, 0, 0.8), 0 10px 24px -10px rgba(0, 0, 0, 0.5); --sh-in: inset 0 1px 0 rgba(255, 255, 255, 0.05);
     color-scheme: dark;
   }
 }
@@ -57,7 +61,11 @@
 html, body { margin: 0; }
 body {
   color: var(--ink); font: 15px/1.6 var(--font); -webkit-text-size-adjust: 100%; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
-  background: radial-gradient(1100px 520px at 50% -160px, var(--glow), transparent 70%) no-repeat, var(--bg);
+  background:
+    radial-gradient(900px 480px at 12% -120px, var(--glow-a), transparent 70%) no-repeat,
+    radial-gradient(800px 460px at 92% -60px, var(--glow-b), transparent 70%) no-repeat,
+    var(--bg);
+  background-attachment: fixed;
   min-height: 100vh;
 }
 ::selection { background: var(--soft); color: var(--ink); }
@@ -72,7 +80,7 @@ button, a, .chip, summary { -webkit-tap-highlight-color: transparent; touch-acti
 header { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding-bottom: 22px; }
 /* 머리띠의 그리스 뇌문(메안드로스) 무늬 한 줄 */
 header::after {
-  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 13px; background: var(--accent); opacity: 0.3;
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 13px; background: linear-gradient(90deg, var(--accent), var(--accent-3) 55%, var(--cyan)); opacity: 0.5;
   -webkit-mask: var(--meander) repeat-x left center / 13px 13px; mask: var(--meander) repeat-x left center / 13px 13px;
 }
 :root { --meander: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M0 11.25H12M0 .75H12M1.5 11.25V3.25h9v5.5h-6v-3h3' fill='none' stroke='%23000' stroke-width='1.5'/%3E%3C/svg%3E"); }
@@ -82,7 +90,7 @@ h2 { margin: 0; font-family: var(--serif); font-size: 1.04rem; font-weight: 600;
 .brand img { width: 36px; height: 36px; border-radius: 9px; box-shadow: var(--sh-2); transition: transform var(--t-3) var(--ease-pop); } /* 아이콘 PNG에 둥근네모 모양과 테두리가 들어 있다 */
 @media (hover: hover) { .brand:hover img { transform: rotate(-6deg) scale(1.04); } }
 @supports ((-webkit-background-clip: text) or (background-clip: text)) {
-  .brand { background: linear-gradient(120deg, var(--ink) 30%, var(--accent) 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .brand { background: linear-gradient(110deg, var(--ink) 10%, var(--accent) 60%, var(--cyan) 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
 }
 
 /* 탭: 오목한 바탕에 고른 칸만 떠 있는 분할 단추 */
@@ -91,7 +99,7 @@ h2 { margin: 0; font-family: var(--serif); font-size: 1.04rem; font-weight: 600;
   border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 0.88rem; font-weight: 500; padding: 6px 14px; border-radius: 999px; cursor: pointer;
   transition: background-color var(--t-2) var(--ease), color var(--t-2) var(--ease), box-shadow var(--t-2) var(--ease), transform var(--t-1) var(--ease);
 }
-.tabs button[aria-selected="true"] { background: var(--tab-on); color: var(--ink); box-shadow: var(--sh-1), 0 0 0 1px var(--line); }
+.tabs button[aria-selected="true"] { background: linear-gradient(135deg, var(--accent), var(--accent-3)); color: var(--accent-ink); box-shadow: 0 2px 8px -2px var(--ring); }
 @media (hover: hover) { .tabs button:not([aria-selected="true"]):hover { color: var(--ink); } }
 .tabs button:active { transform: scale(0.96); }
 
@@ -107,11 +115,11 @@ h2 { margin: 0; font-family: var(--serif); font-size: 1.04rem; font-weight: 600;
   transition: background-color var(--t-1) var(--ease), border-color var(--t-1) var(--ease), color var(--t-1) var(--ease), box-shadow var(--t-2) var(--ease), transform var(--t-1) var(--ease);
 }
 .btn.small { font-size: 0.82rem; padding: 5px 10px; border-radius: var(--r-sm); }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 6px 16px -6px var(--ring), inset 0 1px 0 rgba(255, 255, 255, 0.16); }
+.btn.primary { background: linear-gradient(135deg, var(--accent), var(--accent-3)); border-color: transparent; color: var(--accent-ink); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 6px 16px -6px var(--ring), inset 0 1px 0 rgba(255, 255, 255, 0.16); }
 .btn.danger { color: var(--rec); border-color: color-mix(in srgb, var(--rec) 55%, var(--line)); }
 @media (hover: hover) {
   .btn:hover:not(:disabled) { background: var(--raise); border-color: var(--line-2); box-shadow: var(--sh-2), var(--sh-in); }
-  .btn.primary:hover:not(:disabled) { background: var(--accent-2); border-color: var(--accent-2); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 10px 22px -8px var(--ring), inset 0 1px 0 rgba(255, 255, 255, 0.16); }
+  .btn.primary:hover:not(:disabled) { background: linear-gradient(135deg, var(--accent-2), var(--accent)); border-color: transparent; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 10px 22px -8px var(--ring), inset 0 1px 0 rgba(255, 255, 255, 0.16); }
   .btn.danger:hover:not(:disabled) { background: var(--rec-soft); border-color: var(--rec); }
 }
 .btn:active:not(:disabled) { transform: scale(0.97); box-shadow: var(--sh-1); }
@@ -183,7 +191,7 @@ button:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px soli
 .suggest {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 14; display: flex; gap: 6px; overflow-x: auto;
   background: var(--glass); -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5);
-  border-top: 1px solid var(--line); box-shadow: 0 -8px 24px -16px rgba(40, 30, 14, 0.25);
+  border-top: 1px solid var(--line); box-shadow: 0 -8px 24px -16px rgba(36, 20, 100, 0.28);
   padding: 8px max(10px, env(safe-area-inset-right, 0px)) calc(8px + env(safe-area-inset-bottom, 0px)) max(10px, env(safe-area-inset-left, 0px));
   scrollbar-width: none; animation: fade-in var(--t-2) var(--ease) backwards;
 }
@@ -218,7 +226,7 @@ input[type="date"]:focus-visible, input[type="time"]:focus-visible, select:focus
   outline: none; border-color: var(--accent); background: var(--surface); box-shadow: 0 0 0 3px var(--ring);
 }
 input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible, input[type="file"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-#search { padding-left: 36px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23968d7b' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: 12px center; background-size: 16px; }
+#search { padding-left: 36px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a84a6' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: 12px center; background-size: 16px; }
 input.mono { font-family: var(--mono); font-size: 0.86rem; }
 .try { display: grid; gap: 6px; justify-items: start; animation: rise-in var(--t-3) var(--ease) backwards; }
 
@@ -239,7 +247,7 @@ input.mono { font-family: var(--mono); font-size: 0.86rem; }
 @media (hover: hover) { .card .acts { opacity: 0.55; } .card:hover .acts, .card:focus-within .acts { opacity: 1; } }
 .card .acts .btn { box-shadow: none; }
 .card[aria-current="true"] { border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); background: var(--soft); }
-.card[aria-current="true"]::before { content: ""; position: absolute; left: -1px; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); }
+.card[aria-current="true"]::before { content: ""; position: absolute; left: -1px; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: linear-gradient(180deg, var(--accent), var(--cyan)); }
 .pin-on { color: var(--accent); border-color: var(--accent); }
 .empty { color: var(--muted); font-size: 0.92rem; padding: 22px 12px; text-align: center; border: 1px dashed var(--line-2); border-radius: var(--r-md); }
 
