@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 웹 화면(index.html)과 같은 색: "오로라" 테마 — 라벤더빛 흰 바탕 + 선명한 보라 -->
-    <color name="qm_brand">#6B47FF</color>
-    <color name="qm_bg">#F5F3FC</color>
+    <!-- 웹 화면(index.html)과 같은 색: "종이와 먹" 테마 — 흰 종이·옅은 회색 바탕, 먹색 글씨, 파랑 하나 -->
+    <color name="qm_brand">#2563EB</color>
+    <color name="qm_bg">#FAFAF9</color>
     <color name="qm_surface">#FFFFFF</color>
-    <color name="qm_ink">#18142E</color>
-    <color name="qm_muted">#5D5878</color>
-    <color name="qm_line">#E3DFF2</color>
-    <color name="qm_soft">#EDE8FF</color>
+    <color name="qm_ink">#18181B</color>
+    <color name="qm_muted">#5C5F66</color>
+    <color name="qm_line">#E6E6E3</color>
+    <color name="qm_soft">#EEF3FE</color>
     <color name="qm_on_brand">#FFFFFF</color>
-    <color name="colorPrimary">#6B47FF</color>
-    <color name="colorPrimaryDark">#4C3DE0</color>
-    <color name="colorAccent">#6B47FF</color>
+    <color name="colorPrimary">#2563EB</color>
+    <color name="colorPrimaryDark">#1D4ED8</color>
+    <color name="colorAccent">#2563EB</color>
 </resources>
