@@ -71,6 +71,8 @@ const DATE_RULES = [
     return x && { date: x, past: x < t };
   } },
   { re: /(\d{1,2})\s*월\s*(\d{1,2})\s*일/g, f: (m, t) => pickYear(+m[1], +m[2], t) },
+  // "12.24(수)"처럼 요일이 붙은 월.일 (앱이 보여 주는 꼴). 요일이 없으면 소수와 헷갈려 읽지 않는다
+  { re: /(?<![\d.])(1[0-2]|0?[1-9])\.(3[01]|[12]\d|0?[1-9])(?=\s*\(\s*[월화수목금토일](?:요일)?\s*\))/g, f: (m, t) => pickYear(+m[1], +m[2], t) },
   { re: /(?<![\d.\/])(1[0-2]|0?[1-9])\/(3[01]|[12]\d|0?[1-9])(?![\d.\/])/g, f: (m, t) => pickYear(+m[1], +m[2], t) },
   { re: /(\d+)\s*일\s*(?:뒤|후)/g, f: (m, t) => ({ date: addDays(t, +m[1]) }) },
   { re: /일주일\s*(?:뒤|후)/g, f: (m, t) => ({ date: addDays(t, 7) }) },
@@ -81,6 +83,8 @@ const DATE_RULES = [
     return { date: addDays(t, diff) };
   } },
 ];
+
+const WEEKDAY_TAIL = /^\s*(?:\(\s*[월화수목금토일](?:요일)?\s*\)|[월화수목금토일]요일(?![가-힣]))/;
 
 const TIME_RE = /(오전|오후|아침|낮|저녁|밤|새벽)?\s*(\d{1,2})\s*시(?!간)(?:\s*(\d{1,2})\s*분|\s*(반))?|(?<![\d.:])([01]?\d|2[0-3]):([0-5]\d)(?![\d])/g;
 
@@ -130,6 +134,10 @@ export function findDates(line, now = new Date(), opts = {}) {
   for (const h of hits) {
     const last = dates[dates.length - 1];
     if (last && h.index < last.index + last.length) continue;
+    // 날짜 뒤에 붙은 요일 "(월)", "(월요일)", " 월요일"은 그 날짜의 일부로 본다
+    // (따로 읽으면 요일이 다른 날짜가 되고, 뒤의 시간이 날짜에서 떨어진다)
+    const w = WEEKDAY_TAIL.exec(line.slice(h.index + h.length));
+    if (w) h.length += w[0].length;
     dates.push(h);
   }
   // 시간 붙이기: 날짜 바로 뒤(사이에 공백만)에 오는 시간은 그 날짜의 시간, 홀로 있는 시간은 오늘(지났으면 내일)
