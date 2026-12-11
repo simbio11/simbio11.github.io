@@ -5,13 +5,18 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.UriPermission;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.CalendarContract;
+import android.provider.DocumentsContract;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
@@ -45,6 +50,8 @@ import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
 import java.util.TimeZone;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -56,6 +63,7 @@ import java.util.regex.Pattern;
  * - takeAction / "action" 이벤트: 위젯 버튼이나 '공유'로 앱이 열렸을 때 할 일
  * - speechStart / speechStop / "speech" 이벤트: 휴대폰 음성 인식으로 받아쓰기 (멈추기 전까지 계속)
  * - saveFile: 파일로 저장 (어디에 둘지 휴대폰 '파일' 화면에서 고른다)
+ * - pickFolder / folderInfo / folderWrite / folderRemove / folderClear: 고른 폴더에 메모를 .md로 자동 저장
  * - shareText: 다른 앱으로 보내기
  * - copyText / readClipboard: 클립보드에 복사 / 클립보드 글 읽기
  * - fetchUrl: 공유받은 웹 페이지를 받아 온다 (AI 요약·정리용, http·https만)
@@ -416,6 +424,186 @@ public class QuickMemoPlugin extends Plugin {
         } else {
             call.reject("파일을 저장하지 못했어요");
         }
+    }
+
+    // ============ 고른 폴더에 자동 저장 (휴대폰 '파일' 화면에서 폴더를 한 번 고르면 권한을 계속 쥔다)
+    private static final String FOLDER_PREFS = "mneme_folder";
+    private static final String FOLDER_KEY = "tree";
+    private final ExecutorService folderIo = Executors.newSingleThreadExecutor();
+
+    private SharedPreferences folderPrefs() {
+        return getContext().getSharedPreferences(FOLDER_PREFS, Context.MODE_PRIVATE);
+    }
+
+    private Uri folderTree() {
+        String s = folderPrefs().getString(FOLDER_KEY, null);
+        return s == null ? null : Uri.parse(s);
+    }
+
+    private boolean folderAllowed(Uri tree) {
+        if (tree == null) return false;
+        for (UriPermission p : getContext().getContentResolver().getPersistedUriPermissions()) {
+            if (p.getUri().equals(tree) && p.isWritePermission()) return true;
+        }
+        return false;
+    }
+
+    private String folderName(Uri tree) {
+        try {
+            Uri doc = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+            try (Cursor c = getContext().getContentResolver().query(doc, new String[] { DocumentsContract.Document.COLUMN_DISPLAY_NAME }, null, null, null)) {
+                if (c != null && c.moveToFirst() && c.getString(0) != null) return c.getString(0);
+            }
+        } catch (Exception e) {
+            // 이름을 못 읽어도 저장은 된다
+        }
+        String last = tree.getLastPathSegment();
+        return last == null ? "폴더" : last.replaceFirst("^.*[:/]", "");
+    }
+
+    private JSObject folderState(Uri tree) {
+        if (tree == null) return null;
+        JSObject r = new JSObject();
+        r.put("name", folderName(tree));
+        r.put("ok", folderAllowed(tree));
+        return r;
+    }
+
+    // 폴더 안의 파일 이름 하나만: 경로 기호·숨김 파일·.md가 아닌 이름은 받지 않는다
+    static String safeName(String name) {
+        if (name == null || name.isEmpty() || name.length() > 200) return null;
+        if (!name.matches("(?s)[^\\\\/:*?\"<>|\\x00-\\x1f]+")) return null;
+        if (name.startsWith(".") || !name.toLowerCase(Locale.ROOT).endsWith(".md") || !name.trim().equals(name)) return null;
+        return name;
+    }
+
+    private Uri findChild(Uri tree, String name) {
+        ContentResolver cr = getContext().getContentResolver();
+        Uri kids = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+        String[] cols = { DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME };
+        try (Cursor c = cr.query(kids, cols, null, null, null)) {
+            if (c == null) return null;
+            while (c.moveToNext()) {
+                if (name.equals(c.getString(1))) return DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0));
+            }
+        }
+        return null;
+    }
+
+    @PluginMethod
+    public void pickFolder(PluginCall call) {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+        );
+        try {
+            startActivityForResult(call, i, "pickFolderResult");
+        } catch (ActivityNotFoundException e) {
+            call.reject("폴더를 고를 수 있는 앱이 없어요");
+        }
+    }
+
+    @ActivityCallback
+    private void pickFolderResult(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        Intent data = result.getData();
+        if (result.getResultCode() != Activity.RESULT_OK || data == null || data.getData() == null) {
+            call.resolve(new JSObject());
+            return;
+        }
+        Uri tree = data.getData();
+        try {
+            getContext().getContentResolver().takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        } catch (SecurityException e) {
+            call.reject("이 폴더에는 저장할 수 없어요. 다른 폴더를 골라 주세요");
+            return;
+        }
+        Uri old = folderTree();
+        if (old != null && !old.equals(tree)) {
+            try {
+                getContext().getContentResolver().releasePersistableUriPermission(old, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            } catch (Exception e) {
+                // 이미 풀림
+            }
+        }
+        folderPrefs().edit().putString(FOLDER_KEY, tree.toString()).apply();
+        JSObject r = new JSObject();
+        r.put("folder", folderState(tree));
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void folderInfo(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("folder", folderState(folderTree()));
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void folderClear(PluginCall call) {
+        Uri tree = folderTree();
+        if (tree != null) {
+            try {
+                getContext().getContentResolver().releasePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            } catch (Exception e) {
+                // 이미 풀림
+            }
+        }
+        folderPrefs().edit().remove(FOLDER_KEY).apply();
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void folderWrite(PluginCall call) {
+        String name = safeName(call.getString("name"));
+        String text = call.getString("text", "");
+        if (name == null) {
+            call.reject("파일 이름이 올바르지 않아요");
+            return;
+        }
+        folderIo.execute(() -> {
+            Uri tree = folderTree();
+            if (!folderAllowed(tree)) {
+                call.reject("연결한 폴더에 저장할 권한이 없어요. 설정에서 폴더를 다시 골라 주세요");
+                return;
+            }
+            try {
+                Uri doc = findChild(tree, name);
+                if (doc == null) {
+                    Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+                    // text/markdown을 모르는 저장소가 이름 끝에 확장자를 또 붙이지 않게, 종류는 정하지 않는다
+                    doc = DocumentsContract.createDocument(getContext().getContentResolver(), parent, "application/octet-stream", name);
+                }
+                byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+                if (doc != null && (write(doc, "wt", bytes) || write(doc, "w", bytes))) {
+                    JSObject r = new JSObject();
+                    r.put("ok", true);
+                    call.resolve(r);
+                } else {
+                    call.reject("폴더에 저장하지 못했어요");
+                }
+            } catch (Exception e) {
+                call.reject("폴더에 저장하지 못했어요");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void folderRemove(PluginCall call) {
+        String name = safeName(call.getString("name"));
+        if (name == null) {
+            call.reject("파일 이름이 올바르지 않아요");
+            return;
+        }
+        folderIo.execute(() -> {
+            Uri tree = folderTree();
+            try {
+                Uri doc = folderAllowed(tree) ? findChild(tree, name) : null;
+                if (doc != null) DocumentsContract.deleteDocument(getContext().getContentResolver(), doc);
+            } catch (Exception e) {
+                // 이미 없음
+            }
+            call.resolve();
+        });
     }
 
     private boolean write(Uri uri, String mode, byte[] bytes) {

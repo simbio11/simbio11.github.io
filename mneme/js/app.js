@@ -554,17 +554,37 @@ async function saveMemo(m) {
 }
 function rebuildVocab() { baseVocab = buildVocab(all.filter((m) => !cur || m.id !== cur.id)); }
 
-// ---- 폴더에 .md로 함께 저장 (되는 브라우저에서만)
-let folder = null, fileQueue = Promise.resolve();
-const canFolder = typeof window.showDirectoryPicker === "function";
-const queueFile = (fn) => { if (folder) fileQueue = fileQueue.then(fn).catch(() => {}); };
+// ---- 고른 폴더에 .md로 함께 저장
+// 안드로이드 앱·컴퓨터 앱: 앱이 폴더 권한을 계속 쥐고 저장한다 (native.folder)
+// 웹: 폴더를 고를 수 있는 브라우저(크롬·엣지 컴퓨터판)에서만. 브라우저를 다시 열면 권한을 한 번 더 허용해야 할 수 있다
+const nativeFolder = native.has("folder");
+const canFolder = nativeFolder || typeof window.showDirectoryPicker === "function";
+let folder = null, fileQueue = Promise.resolve(), folderErr = "";
+const queueFile = (fn) => {
+  if (!folder) return;
+  fileQueue = fileQueue.then(fn).then(() => { if (folderErr) { folderErr = ""; renderFolder(); } }).catch((e) => {
+    const msg = (e && e.message) || "폴더에 저장하지 못했어요";
+    if (msg !== folderErr) { folderErr = msg; toast(msg); renderFolder(); }
+  });
+};
 async function folderOk(ask) {
   if (!folder) return false;
+  if (nativeFolder) return folder.ok !== false;
   try {
     const opts = { mode: "readwrite" };
     if ((await folder.queryPermission(opts)) === "granted") return true;
     return ask ? (await folder.requestPermission(opts)) === "granted" : false;
   } catch { return false; }
+}
+async function putFile(name, text) {
+  if (nativeFolder) return native.folder.write(name, text);
+  const fh = await folder.getFileHandle(name, { create: true });
+  const w = await fh.createWritable();
+  await w.write(new Blob([text], { type: "text/markdown" }));
+  await w.close();
+}
+async function dropFile(name) {
+  try { if (nativeFolder) await native.folder.remove(name); else await folder.removeEntry(name); } catch { /* 이미 없음 */ }
 }
 function mdOf(m) {
   const body = m.body.endsWith("\n") ? m.body : m.body + "\n";
@@ -576,16 +596,13 @@ function fileNameOf(m) { const p = stamp(new Date(m.createdAt)); return `${p.y}-
 async function writeFile(m) {
   if (!(await folderOk(false))) return;
   const name = fileNameOf(m);
-  const fh = await folder.getFileHandle(name, { create: true });
-  const w = await fh.createWritable();
-  await w.write(new Blob([mdOf(m)], { type: "text/markdown" }));
-  await w.close();
-  if (m.file && m.file !== name) { try { await folder.removeEntry(m.file); } catch { /* 이미 없음 */ } }
+  await putFile(name, mdOf(m));
+  if (m.file && m.file !== name) await dropFile(m.file);
   if (m.file !== name) { m.file = name; await memos.put(m); }
 }
 async function removeFile(m) {
   if (!m.file || !(await folderOk(false))) return;
-  try { await folder.removeEntry(m.file); } catch { /* 이미 없음 */ }
+  await dropFile(m.file);
 }
 function download(name, text, type) {
   if (native.has("files")) {
@@ -1864,25 +1881,50 @@ function renderWords() {
 async function renderFolder() {
   $("#folder-wrap").hidden = !canFolder;
   if (!canFolder) return;
-  const st = $("#folder-state"), btn = $("#pick-folder");
+  const st = $("#folder-state"), btn = $("#pick-folder"), off = $("#clear-folder");
+  off.hidden = !folder;
   if (!folder) { st.textContent = "연결한 폴더 없음"; btn.textContent = "폴더 연결"; return; }
   const ok = await folderOk(false);
-  st.textContent = ok ? `연결됨: ${folder.name}` : `연결됨: ${folder.name} (권한 다시 허용 필요)`;
-  btn.textContent = ok ? "다른 폴더" : "권한 허용";
+  st.textContent = !ok ? `연결됨: ${folder.name} (${nativeFolder ? "폴더를 다시 골라 주세요" : "권한 다시 허용 필요"})`
+    : folderErr ? `연결됨: ${folder.name} (마지막 저장 실패: ${folderErr})` : `연결됨: ${folder.name} · 메모가 바뀌면 자동 저장`;
+  btn.textContent = ok || nativeFolder ? "다른 폴더" : "권한 허용";
+}
+// 폴더를 새로 고르거나 다시 허용하면, 있는 메모를 모두 한 번 써 둔다
+function writeAll(fresh) {
+  for (const m of all) { if (fresh) delete m.file; queueFile(() => writeFile(m)); }
 }
 $("#pick-folder").addEventListener("click", async () => {
-  if (folder && !(await folderOk(false))) {
-    if (await folderOk(true)) { toast("폴더에 다시 저장할 수 있어요"); renderFolder(); for (const m of all) queueFile(() => writeFile(m)); }
+  if (!nativeFolder && folder && !(await folderOk(false))) {
+    if (await folderOk(true)) { toast("폴더에 다시 저장할 수 있어요"); renderFolder(); writeAll(false); }
     return;
   }
   try {
-    const h = await window.showDirectoryPicker({ mode: "readwrite", id: "quickmemo" });
+    let h;
+    if (nativeFolder) {
+      await flushSave();
+      h = await native.folder.pick();
+      if (!h) return;
+    } else {
+      h = await window.showDirectoryPicker({ mode: "readwrite", id: "quickmemo" });
+      await kv.set("folder", h);
+    }
     folder = h;
-    await kv.set("folder", h);
-    for (const m of all) { delete m.file; queueFile(() => writeFile(m)); }
-    toast("폴더를 연결했어요. 메모를 .md로 저장해 둘게요");
+    folderErr = "";
+    writeAll(true);
+    toast(`'${h.name}' 폴더를 연결했어요. 메모 ${all.length}개를 .md로 저장하고, 앞으로 바뀔 때마다 자동 저장해요`);
     renderFolder();
-  } catch { /* 고르지 않음 */ }
+  } catch (e) {
+    if (nativeFolder && e && e.message) toast(e.message); // 웹에서 고르기를 취소한 것은 알리지 않는다
+  }
+});
+$("#clear-folder").addEventListener("click", async () => {
+  if (!folder || !window.confirm(`'${folder.name}' 폴더 연결을 끊을까요?\n폴더에 있는 파일은 그대로 두고, 앞으로는 저장하지 않아요.`)) return;
+  try { if (nativeFolder) await native.folder.clear(); else await kv.del("folder"); } catch { /* 이미 없음 */ }
+  folder = null;
+  folderErr = "";
+  for (const m of all) if (m.file) { delete m.file; memos.put(m).catch(() => {}); }
+  toast("폴더 연결을 끊었어요");
+  renderFolder();
 });
 $("#backup").addEventListener("click", async () => {
   await flushSave();
@@ -1934,7 +1976,8 @@ async function init() {
   for (const m of all) if (!m.audioIds) m.audioIds = [];
   showMemo(blankMemo());
   if (wide) selectTab("memo"); // 넓은 화면: 목록을 옆에 펼친다
-  if (canFolder) { try { folder = (await kv.get("folder")) || null; } catch { folder = null; } }
+  if (nativeFolder) { try { folder = await native.folder.info(); } catch { folder = null; } }
+  else if (canFolder) { try { folder = (await kv.get("folder")) || null; } catch { folder = null; } }
   audio.prune(30).catch(() => {});
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   if (!native.is && "serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});

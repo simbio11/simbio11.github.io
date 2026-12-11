@@ -258,7 +258,7 @@ body.wide .sheet .handle { display: none; }
     <div class="chips" id="tags" role="group" aria-label="태그로 거르기" hidden></div>
     <div class="list" id="list"></div>
     <div class="empty" id="list-empty">아직 메모가 없어요.</div>
-    <p class="hint" id="list-hint">메모는 이 기기의 이 브라우저에만 있어요. 설정 → 저장에서 백업하거나 폴더에 함께 저장할 수 있어요.</p>
+    <p class="hint" id="list-hint">메모는 이 기기의 이 브라우저에만 있어요. 설정 → 저장에서 백업하거나, 폴더를 골라 자동으로 함께 저장할 수 있어요.</p>
   </section>
 
   <!-- 설정 -->
@@ -345,8 +345,8 @@ body.wide .sheet .handle { display: none; }
     <div class="panel">
       <h2>저장</h2>
       <div id="folder-wrap" hidden style="display:grid;gap:8px">
-        <div class="row"><span class="grow" id="folder-state">연결한 폴더 없음</span><button class="btn small" id="pick-folder">폴더 연결</button></div>
-        <p class="hint">폴더를 연결하면 메모가 바뀔 때마다 그 폴더에 .md 파일로도 저장돼요. 옵시디언 볼트 안의 폴더를 고르면 볼트로 바로 들어가요.</p>
+        <div class="row"><span class="grow" id="folder-state">연결한 폴더 없음</span><button class="btn small" id="pick-folder">폴더 연결</button><button class="btn small" id="clear-folder" hidden>연결 끊기</button></div>
+        <p class="hint">폴더를 골라 두면 메모를 쓰거나 고칠 때마다 그 폴더에 .md 파일로 자동 저장돼요. 지운 메모는 파일도 지워요. 옵시디언 볼트 안의 폴더를 고르면 볼트로 바로 들어가요. 안드로이드 앱과 컴퓨터 앱은 한 번 고르면 계속 저장하고, 웹에서는 크롬·엣지 컴퓨터판에서만 되고 브라우저를 다시 열면 [권한 허용]을 눌러야 할 수 있어요.</p>
       </div>
       <div class="row">
         <button class="btn small" id="backup">백업 내보내기</button>

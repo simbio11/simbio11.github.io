@@ -10,6 +10,7 @@ const {
 const path = require("node:path");
 const fs = require("node:fs");
 const { pathToFileURL } = require("node:url");
+const folderFs = require("./folder.js");
 
 const HOST = "quickmemo"; // 예전 이름 그대로 (메모가 이 주소에 묶여 있다)
 const ORIGIN = `app://${HOST}`;
@@ -214,6 +215,23 @@ function ipc() {
   });
   ipcMain.handle("qm-fetch", (e, url) => (fromApp(e) ? fetchPage(url) : { error: "막힌 요청" }));
   ipcMain.handle("qm-clip-read", (e) => (fromApp(e) ? { text: clipboard.readText() } : { text: "" }));
+  // 고른 폴더에 메모를 .md로 자동 저장 (폴더 경로는 이 컴퓨터의 prefs.json에만 둔다)
+  ipcMain.handle("qm-folder-pick", async (e) => {
+    if (!fromApp(e)) return null;
+    const cur = prefs().folder;
+    const res = await dialog.showOpenDialog(win, {
+      title: "메모를 저장할 폴더",
+      defaultPath: cur || app.getPath("documents"),
+      properties: ["openDirectory", "createDirectory", "promptToCreate"],
+    });
+    if (res.canceled || !res.filePaths || !res.filePaths[0]) return null;
+    setPref("folder", res.filePaths[0]);
+    return folderFs.folderInfo(res.filePaths[0]);
+  });
+  ipcMain.handle("qm-folder-info", (e) => (fromApp(e) ? folderFs.folderInfo(prefs().folder) : null));
+  ipcMain.handle("qm-folder-write", (e, r) => (fromApp(e) && r ? folderFs.writeIn(prefs().folder, r.name, r.text) : { error: "막힌 요청" }));
+  ipcMain.handle("qm-folder-remove", (e, r) => (fromApp(e) && r ? folderFs.removeIn(prefs().folder, r.name) : { error: "막힌 요청" }));
+  ipcMain.handle("qm-folder-clear", (e) => { if (fromApp(e)) setPref("folder", ""); return {}; });
   ipcMain.handle("qm-save", async (e, r) => {
     if (!fromApp(e) || !r) return { saved: false };
     const name = String(r.name || "Mneme.txt").replace(/[\\/:*?"<>|]+/g, " ").slice(0, 120);
