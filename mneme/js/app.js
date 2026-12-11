@@ -9,6 +9,7 @@ import {
 } from "./ai.js";
 import { memos, audio, kv } from "./store.js";
 import { native } from "./native.js";
+import { gatherFacts, questionNeeds, sourcesFor, searchRequest, readSearch, SearchError, SEARCH_SERVICES } from "./lookup.js";
 import {
   searchMemos, relatedMemos, makeIndex, needsTidy, tidyHash, buildTidyPrompt, readTidy, eventDate, buildRecallPrompt, readRecall,
   periodOf, memosIn, openTodos, upcomingEvents, buildReviewPrompt, reviewMemoBody, reviewNudge,
@@ -34,12 +35,15 @@ const blank = () => ({
   // 똑똑한 AI: 자동 정리, 비슷한 메모, 돌아보기 권하기. since = 자동 정리를 켠 때(그 전에 고친 메모는 따로 눌러야 정리)
   // answer: ?로 끝나는 줄에 답 달기(answerSince 뒤에 고친 메모만), web: 메모 밖 정보는 웹 검색, keyHint: 키가 없을 때 메모 아래에 알리기
   smart: { tidy: true, related: true, review: true, since: 0, answer: true, web: true, answerSince: 0, keyHint: true },
+  // 검색 키: 웹 검색을 못 하는 AI(딥시크 등)도 앱이 먼저 찾아서 답하게. service = tavily | brave
+  search: { service: "tavily", key: "" },
 });
 function loadSettings() {
   try {
     const s = JSON.parse(lsGet(LS) || "null");
     const out = s ? { ...blank(), ...s } : blank();
     out.smart = { ...blank().smart, ...(s && s.smart) };
+    out.search = { ...blank().search, ...(s && s.search) };
     return out;
   } catch { return blank(); }
 }
@@ -2117,6 +2121,45 @@ async function runAnswer() {
   const ok = await answerOne(m, pick);
   if (ok) queueAnswer(1500); // 다음 것
 }
+// 키 없이 쓰는 공개 자료(날씨·환율)를 받는다. 못 받으면 null, 멈추면 AbortError
+async function getJson(url, signal) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 12000);
+  const stop = () => ctl.abort();
+  if (signal) signal.addEventListener("abort", stop);
+  try {
+    const r = await fetch(url, { signal: ctl.signal });
+    if (!r.ok) return null;
+    return await r.json();
+  } catch (e) {
+    if (signal && signal.aborted) throw e;
+    return null;
+  } finally {
+    clearTimeout(timer);
+    if (signal) signal.removeEventListener("abort", stop);
+  }
+}
+// 검색 키로 웹 검색: 앱·컴퓨터 앱은 직접(브라우저 제한 없이), 웹은 브라우저 fetch로
+let searchStop = "";
+async function runSearch(service, key, query, signal) {
+  const req = searchRequest(service, key, query);
+  const label = (SEARCH_SERVICES[service] || SEARCH_SERVICES.tavily).label;
+  let r = null;
+  try { r = await native.searchApi(req); }
+  catch (e) { throw new SearchError("network", (e && e.message) || `${label}에 연결하지 못했어요`); }
+  if (!r) {
+    try {
+      const res = await fetch(req.url, { method: req.method, headers: req.headers, body: req.body, signal });
+      let json = null;
+      try { json = await res.json(); } catch { /* 글이 아님 */ }
+      r = { status: res.status, json };
+    } catch (e) {
+      if (signal && signal.aborted) throw e;
+      throw new SearchError("network", `${label}에 연결하지 못했어요. 웹 브라우저에서는 막힐 수 있어요(Mneme 앱에서는 돼요)`);
+    }
+  }
+  return readSearch(service, r.status, r.json);
+}
 async function answerOne(m, pick) {
   const qs = pendingQuestions(m.body, m.asked).slice(0, 3);
   if (!qs.length) return false;
@@ -2124,11 +2167,32 @@ async function answerOne(m, pick) {
   answering = { memo: m, ctl };
   if (m === cur) renderAuto();
   const hits = searchMemos(all.filter((x) => x !== m), qs.map((q) => q.q).join(" "), now, { limit: 4, index: brainIdx });
-  const plain = async () => ({ text: await complete(pick.provider, cfg(pick.provider), pick.model, buildAnswerPrompt(qs, m.body, hits, now, { web: false, tz }), ctl.signal, { json: false, fast: true }), sources: [], searched: false });
+  const needs = qs.map((q) => questionNeeds(q.q));
+  const nativeWeb = Boolean(S.smart.web) && webCapable(pick.provider);
+  const srch = S.search && S.search.key ? { service: S.search.service, key: S.search.key, run: runSearch } : null;
+  // 1) 앱이 먼저 찾기: 날씨·미세먼지·환율·시각은 키 없이, 그 밖은 검색 키로(그 AI가 직접 검색을 못 할 때만)
+  let found = { facts: [], searchError: null };
+  if (needs.some((n) => n.data || n.search)) {
+    try { found = await gatherFacts(qs, { tz, now, signal: ctl.signal, getJson, search: !nativeWeb && S.smart.web ? srch : null }); }
+    catch (e) {
+      if (ctl.signal.aborted || (e && e.name === "AbortError")) { answering = null; if (m === cur) renderAuto(); return false; }
+    }
+  }
+  const facts = found.facts || [];
+  if (found.searchError && (found.searchError.code === "auth" || found.searchError.code === "rate")) {
+    searchStop = found.searchError.message;
+    renderSmart();
+    if (m === cur) toast(`${searchStop}. 검색 없이 답할게요.`, { label: "설정", run: goSettings });
+  } else if (found.searched) searchStop = "";
+  const searchNote = nativeWeb ? "" : !S.smart.web ? "off" : !srch ? "nokey" : "";
+  // 2) 그 AI가 직접 검색할 수 있으면, 찾아 둔 자료로 모자란 질문이 있을 때만 검색을 켠다 (검색 요금 아끼기)
+  const wantWeb = nativeWeb && needs.some((n, k) => n.search || (n.data && !facts.some((f) => f.qi === k)));
+  const prompt = (web) => buildAnswerPrompt(qs, m.body, hits, now, { web, tz, facts, searchNote: web ? "" : nativeWeb ? "" : searchNote });
+  const plain = async () => ({ text: await complete(pick.provider, cfg(pick.provider), pick.model, prompt(false), ctl.signal, { json: false, fast: true }), sources: [], searched: false });
   let res = null, failed = "";
   try {
-    if (S.smart.web && webCapable(pick.provider)) {
-      try { res = await completeWeb(pick.provider, cfg(pick.provider), pick.model, buildAnswerPrompt(qs, m.body, hits, now, { web: true, tz }), ctl.signal, { fast: true, tz }); }
+    if (wantWeb) {
+      try { res = await completeWeb(pick.provider, cfg(pick.provider), pick.model, prompt(true), ctl.signal, { fast: true, tz }); }
       catch (e) { if (e && e.code === "noweb") res = await plain(); else throw e; } // 이 모델·키가 웹 검색을 안 받으면 검색 없이
     } else res = await plain();
   } catch (e) {
@@ -2144,7 +2208,7 @@ async function answerOne(m, pick) {
     if (code === "network" || code === "cancelled") return false; // 다음에 저장할 때 다시
     failed = (e && e.message) || "답을 받지 못했어요";
   }
-  const blocks = res ? readAnswers(res.text, qs.length).map((t) => answerBlock(t, res.searched ? res.sources : [])) : [];
+  const blocks = res ? readAnswers(res.text, qs.length).map((t, k) => answerBlock(t, res.searched ? res.sources : sourcesFor(facts, k))) : [];
   // 답을 넣는 동안 쓰고 있으면 손을 뗄 때까지 기다린다 (1분까지)
   for (let k = 0; k < 40 && holdAnswer(m); k++) await new Promise((r) => setTimeout(r, 1500));
   answering = null;
@@ -2471,8 +2535,16 @@ function renderSmart() {
   const ap = pickLight();
   $("#answer-note").textContent = ansStop ? `질문 답하기를 잠시 멈췄어요: ${ansStop}`
     : !ap ? "AI 키를 넣어야 답해요."
-    : S.smart.web && !webCapable(ap.provider) ? `지금 쓰는 ${shortLabel(ap.provider)}는 웹 검색을 못 해서, 날씨처럼 메모 밖 정보는 답하지 못해요.` : "";
+    : searchStop ? `검색 키로 찾지 못했어요: ${searchStop}`
+    : S.smart.web && !webCapable(ap.provider) && !S.search.key ? `지금 쓰는 ${shortLabel(ap.provider)}는 직접 웹 검색을 못 해요. 날씨·미세먼지·환율은 앱이 찾아서 답하고, 그 밖의 바깥 정보는 아래에 검색 키를 넣으면 찾아요.` : "";
   $("#answer-note").hidden = !$("#answer-note").textContent;
+  $("#search-wrap").hidden = !S.smart.answer || !S.smart.web;
+  $("#search-svc").value = S.search.service in SEARCH_SERVICES ? S.search.service : "tavily";
+  if (document.activeElement !== $("#search-key")) $("#search-key").value = S.search.key || "";
+  const sv = SEARCH_SERVICES[$("#search-svc").value];
+  $("#search-hint").textContent = ap && webCapable(ap.provider)
+    ? `지금 쓰는 ${shortLabel(ap.provider)}는 직접 검색해서 이 키는 쓰지 않아요. 딥시크처럼 검색을 못 하는 AI로 바꾸면 이 키로 찾아요. ${sv.label}: ${sv.note}.`
+    : `${sv.label}: ${sv.note}. 키가 없어도 날씨·미세먼지·환율·다른 도시 시각은 찾아서 답해요.`;
   const old = S.smart.tidy ? all.filter((m) => needsTidy(m, 0) && !needsTidy(m, S.smart.since)).length : 0;
   $("#tidy-old-wrap").hidden = !old && !tidyStop;
   $("#tidy-old").hidden = !old;
@@ -2492,6 +2564,10 @@ $("#smart-answer").addEventListener("change", (e) => {
   saveSettings(); renderSmart();
 });
 $("#smart-web").addEventListener("change", (e) => { S.smart.web = e.target.checked; saveSettings(); renderSmart(); });
+$("#search-svc").addEventListener("change", (e) => { S.search.service = e.target.value; searchStop = ""; saveSettings(); renderSmart(); });
+$("#search-key").addEventListener("change", (e) => { S.search.key = e.target.value.trim(); searchStop = ""; saveSettings(); renderSmart(); });
+$("#search-show").addEventListener("click", () => { const k = $("#search-key"); k.type = k.type === "password" ? "text" : "password"; $("#search-show").textContent = k.type === "password" ? "보기" : "숨기기"; });
+$("#search-get").addEventListener("click", () => openUrl(SEARCH_SERVICES[$("#search-svc").value].signup));
 $("#smart-keyhint").addEventListener("change", (e) => { S.smart.keyHint = e.target.checked; saveSettings(); renderAuto(); });
 $("#tidy-old").addEventListener("click", () => {
   if (!pickLight()) { toast("AI 회사 키를 먼저 넣어 주세요"); return; }

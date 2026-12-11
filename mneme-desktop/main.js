@@ -188,6 +188,28 @@ async function fetchPage(raw) {
     clearTimeout(timer);
   }
 }
+// 검색 키 서비스에 대신 보내기 (브라우저 CORS 없이). 정해 둔 두 곳에만 보낸다.
+const SEARCH_HOSTS = new Set(["api.tavily.com", "api.search.brave.com"]);
+async function searchApi(r) {
+  let url;
+  try { url = new URL(String((r && r.url) || "")); } catch { return { error: "주소를 읽지 못했어요" }; }
+  if (url.protocol !== "https:" || !SEARCH_HOSTS.has(url.hostname)) return { error: "검색 서비스 주소가 아니에요" };
+  const method = r.method === "POST" ? "POST" : "GET";
+  const headers = {};
+  for (const [k, v] of Object.entries((r && r.headers) || {})) if (/^(accept|content-type|authorization|x-subscription-token)$/i.test(k)) headers[k] = String(v);
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 20000);
+  try {
+    const res = await net.fetch(url.toString(), { method, headers, body: method === "POST" ? String(r.body || "") : undefined, signal: ctl.signal });
+    let json = null;
+    try { json = await res.json(); } catch { /* 글이 아님 */ }
+    return { status: res.status, json };
+  } catch {
+    return { error: ctl.signal.aborted ? "검색이 너무 늦어서 멈췄어요" : "검색 서비스에 연결하지 못했어요" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
 function ipc() {
   ipcMain.on("qm-info", (e) => {
     e.returnValue = fromApp(e) ? { platform: process.platform, version: app.getVersion(), hotkey: hotkeyOk ? HOTKEY_LABEL : "" } : {};
@@ -214,6 +236,7 @@ function ipc() {
     return {};
   });
   ipcMain.handle("qm-fetch", (e, url) => (fromApp(e) ? fetchPage(url) : { error: "막힌 요청" }));
+  ipcMain.handle("qm-search", (e, r) => (fromApp(e) ? searchApi(r) : { error: "막힌 요청" }));
   ipcMain.handle("qm-clip-read", (e) => (fromApp(e) ? { text: clipboard.readText() } : { text: "" }));
   // 고른 폴더에 메모를 .md로 자동 저장 (폴더 경로는 이 컴퓨터의 prefs.json에만 둔다)
   ipcMain.handle("qm-folder-pick", async (e) => {
