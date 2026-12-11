@@ -290,6 +290,27 @@ fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
 pre.src { margin: 0; font-family: var(--mono); font-size: 0.8rem; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--sub); border: 1px solid var(--line); border-radius: 10px; padding: 12px; max-height: 45vh; overflow: auto; animation: rise-in var(--t-3) var(--ease) backwards; }
 audio { width: 100%; }
 
+/* 똑똑한 AI: 메모 아래 작은 줄(자동 정리·비슷한 메모), 묻기 답, 찾은 메모, 돌아보기 */
+.smart-row { display: flex; gap: 6px; align-items: center; overflow-x: auto; scrollbar-width: none; padding: 0 2px; font-size: 0.8rem; color: var(--muted); animation: fade-in var(--t-2) var(--ease) backwards; }
+.smart-row::-webkit-scrollbar { display: none; }
+.smart-row .lead { flex: none; white-space: nowrap; }
+.chip.mini { font-size: 0.8rem; padding: 3px 10px; box-shadow: none; max-width: 16em; overflow: hidden; text-overflow: ellipsis; }
+.chip.mini.tag { color: var(--accent); }
+.ask-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center; }
+.answer { margin: 0; font-size: 0.95rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--sub); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; animation: rise-in var(--t-3) var(--ease) backwards; }
+.hits { display: grid; gap: 6px; }
+.hit { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; text-align: left; font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; cursor: pointer; transition: border-color var(--t-1) var(--ease); }
+.hit .n { grid-row: span 2; align-self: center; font-size: 0.78rem; font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums; }
+.hit .t { font-weight: 600; font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hit .p { font-size: 0.8rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hit.cited { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+@media (hover: hover) { .hit:hover { border-color: var(--line-2); } }
+.todo-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 0.9rem; }
+.todo-list li { display: flex; gap: 8px; align-items: baseline; }
+.todo-list li .grow { min-width: 0; overflow-wrap: anywhere; }
+.todo-list .from { font-size: 0.76rem; color: var(--muted); white-space: nowrap; }
+.card .tg { color: var(--accent); }
+
 /* 알림: 아래에서 톡 튀어 오른다 */
 .toast {
   position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(70px + env(safe-area-inset-bottom, 0px)); display: flex; gap: 12px; align-items: center;
@@ -370,6 +391,7 @@ body.wide .sheet .handle { display: none; }
       </button>
     </div>
     <div class="meta-line" id="memo-meta">새 메모</div>
+    <div class="smart-row" id="auto-row" hidden></div>
     <div class="editor">
       <div class="mirror" id="mirror" aria-hidden="true"></div>
       <textarea id="memo" aria-label="메모" placeholder="떠오른 걸 바로 적어요. 계산식, 날짜, 자주 쓰는 단어는 알아서 제안해요." spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
@@ -378,12 +400,17 @@ body.wide .sheet .handle { display: none; }
       <span class="hint">처음이면 예시를 넣어 보세요. 회색 결과와 날짜 밑줄, 키보드 위 제안을 볼 수 있어요.</span>
       <div class="row"><button class="btn small" id="try-example">예시 넣어 보기</button><button class="btn small" id="try-features2">기능 둘러보기</button></div>
     </div>
+    <div class="smart-row" id="related" aria-label="비슷한 예전 메모" hidden></div>
     <div class="msg" id="memo-msg" aria-live="polite"></div>
   </section>
 
   <!-- 목록 -->
   <section class="view" id="view-list" hidden>
-    <input type="search" id="search" placeholder="메모 검색" aria-label="메모 검색">
+    <div class="ask-row">
+      <input type="search" id="search" placeholder="메모 검색, 또는 물어보기 (지난달 치과 언제 갔지?)" aria-label="메모 검색">
+      <button class="btn" id="btn-recall" title="내 메모 전체에서 찾아 AI가 답해요">묻기</button>
+      <button class="btn" id="btn-review" title="오늘·이번 주 메모를 돌아봐요">돌아보기</button>
+    </div>
     <div class="chips" id="tags" role="group" aria-label="태그로 거르기" hidden></div>
     <div class="list" id="list"></div>
     <div class="empty" id="list-empty">아직 메모가 없어요.</div>
@@ -408,6 +435,7 @@ body.wide .sheet .handle { display: none; }
         <li><code>@</code>로 AI에게: <code>@요약</code> <code>@할일</code> <code>@일정</code> <code>@번역 일본어</code> <code>@맞춤법</code> 또는 <code>@아무 질문</code> → 엔터(또는 [AI에게 보내기])를 누르면 그 자리에 <b>AI 수정본</b>이 떠요. [적용]이나 [되돌리기]를 고르세요.</li>
         <li>@명령마다 답하는 꼴이 달라요: <code>@설명 사과</code>처럼 낱말을 주면 전자사전처럼, 문장이면 백과사전처럼. <code>@사전</code> <code>@비교</code> <code>@장단점</code> <code>@퀴즈</code> <code>@답장</code> <code>@태그</code>도 있어요. 질문도 '방법·추천·비교·이유·글쓰기·목록' 같은 물음에 맞춰 답해요.</li>
         <li>더 많은 @명령: <code>@한줄</code> <code>@쉽게</code> <code>@키워드</code> <code>@체크리스트</code> <code>@계획</code> <code>@회의록</code> <code>@일기</code> <code>@블로그</code> <code>@SNS</code> <code>@발표</code> <code>@개요</code> <code>@암기</code> <code>@반론</code> <code>@결정</code> <code>@이름</code> <code>@말투</code> <code>@줄이기</code> <code>@영작</code> <code>@예문</code> <code>@유의어</code> <code>@어원</code> <code>@한자</code> <code>@레시피</code> <code>@가계부</code> <code>@코드</code>. <code>@도움</code>을 치고 엔터를 누르면 전체 목록이 메모에 들어가요(AI 키 없이도 돼요).</li>
+        <li>똑똑한 AI: 그냥 적기만 하면 저장 뒤 AI가 <b>제목·태그를 달고 할 일·일정을 뽑아</b> 메모 아래에 보여 줘요(본문은 그대로). 쓰는 중엔 <b>비슷한 예전 메모</b>가 떠요. [목록 → 묻기]에 <code>지난달 치과 언제 갔지?</code>처럼 물으면 메모에서 찾아 답하고, [돌아보기]로 오늘·이번 주를 요약하고 남은 할 일을 모아 봐요. 위젯 마이크로 말하면 받아 적고 정리까지 해요.</li>
         <li>가져와서 AI로: 다른 앱에서 글을 고르거나 [공유 → Mneme]를 누르면(웹 페이지 링크도) 요약·정리 노트·핵심 문장·할 일·일정·번역·다듬기·답장 쓰기를 골라 <b>메모로 저장</b>하거나 <b>복사</b>해 다른 데 붙여 넣을 수 있어요. 위의 클립보드 단추로 붙여 넣어도 돼요.</li>
       </ul>
       <div class="row"><button class="btn small" id="try-features">기능 둘러보기 메모 만들기</button></div>
@@ -428,6 +456,14 @@ body.wide .sheet .handle { display: none; }
       <h2>AI 연결</h2>
       <p class="hint">AI 정리와 녹음 받아쓰기에 쓸 회사의 API 키를 넣어요. [모델 불러오기]를 누르면 그 회사의 지금 모델 목록을 최신순으로 받아 와요. 키는 이 휴대폰에만 저장돼요.</p>
       <div id="providers" style="display:grid;gap:8px"></div>
+    </div>
+    <div class="panel">
+      <h2>똑똑한 AI</h2>
+      <label class="radio"><input type="checkbox" id="smart-tidy"><span>자동 정리 <small>저장하고 잠시 뒤, 쓰는 데 방해 없이 제목·태그를 달고 할 일·일정을 뽑아요. 아주 짧은 메모는 건너뛰어요. 메모 하나에 가벼운 모델로 짧게 한 번만 물어요.</small></span></label>
+      <div class="row" id="tidy-old-wrap" hidden><span class="grow hint" id="tidy-old-text"></span><button class="btn small" id="tidy-old">예전 메모도 정리</button></div>
+      <label class="radio"><input type="checkbox" id="smart-related"><span>비슷한 메모 보여 주기 <small>쓰는 중에 비슷한 예전 메모를 메모 아래에 띄워요. 기기 안에서만 찾아서 AI를 쓰지 않아요.</small></span></label>
+      <label class="radio"><input type="checkbox" id="smart-review"><span>돌아보기 알려 주기 <small>저녁 8시 뒤 앱을 열면 하루 돌아보기를, 일요일엔 한 주 돌아보기를 한 번 권해요.</small></span></label>
+      <p class="hint">[목록 → 묻기]는 메모 전체를 보내지 않아요. 기기 안에서 관련 메모 몇 개만 골라 그것만 AI에 보내요. 홈 화면 위젯의 마이크로 말하면 받아 적고 바로 정리까지 해요. @명령은 그대로 쓸 수 있어요.</p>
     </div>
     <div class="panel">
       <h2>AI 정리에 쓸 모델</h2>
@@ -568,6 +604,65 @@ body.wide .sheet .handle { display: none; }
     <span class="grow"></span>
     <button class="btn" id="share-stop" hidden>멈추기</button>
     <button class="btn primary" id="share-run">요약하기</button>
+  </div>
+</div>
+
+<div class="sheet" id="recall-sheet" role="dialog" aria-labelledby="recall-h" hidden>
+  <span class="handle" aria-hidden="true"></span>
+  <h2 id="recall-h">내 메모에 묻기</h2>
+  <form class="ask-row" id="recall-form" style="grid-template-columns:minmax(0,1fr) auto">
+    <input type="search" id="recall-q" placeholder="지난달 치과 언제 갔지?" aria-label="질문" enterkeyhint="search" autocomplete="off">
+    <button class="btn primary" id="recall-go" type="submit">묻기</button>
+  </form>
+  <div class="msg" id="recall-msg" aria-live="polite"></div>
+  <p class="answer" id="recall-answer" hidden></p>
+  <div class="row" id="recall-done" hidden>
+    <button class="btn small" id="recall-copy">답 복사</button>
+    <button class="btn small" id="recall-save">메모로 저장</button>
+    <span class="grow"></span>
+    <button class="btn small" id="recall-stop" hidden>멈추기</button>
+  </div>
+  <span class="label" id="recall-hits-h" hidden>찾은 메모</span>
+  <div class="hits" id="recall-hits"></div>
+  <div class="row"><span class="grow hint" id="recall-using"></span><button class="btn" id="recall-close">닫기</button></div>
+</div>
+
+<div class="sheet" id="review-sheet" role="dialog" aria-labelledby="review-h" hidden>
+  <span class="handle" aria-hidden="true"></span>
+  <h2 id="review-h">돌아보기</h2>
+  <div class="chips" id="review-chips" role="group" aria-label="기간"></div>
+  <div class="hint" id="review-stat"></div>
+  <p class="answer" id="review-answer" hidden></p>
+  <div class="msg" id="review-msg" aria-live="polite"></div>
+  <span class="label" id="review-todos-h" hidden>남은 할 일</span>
+  <ul class="todo-list" id="review-todos"></ul>
+  <span class="label" id="review-events-h" hidden>다가오는 일정</span>
+  <ul class="todo-list" id="review-events"></ul>
+  <div class="row">
+    <button class="btn" id="review-close">닫기</button>
+    <span class="grow"></span>
+    <button class="btn" id="review-save" hidden>메모로 저장</button>
+    <button class="btn" id="review-stop" hidden>멈추기</button>
+    <button class="btn primary" id="review-run">AI로 요약</button>
+  </div>
+</div>
+
+<div class="sheet" id="auto-sheet" role="dialog" aria-labelledby="auto-h" hidden>
+  <span class="handle" aria-hidden="true"></span>
+  <h2 id="auto-h">자동 정리</h2>
+  <div class="hint" id="auto-title"></div>
+  <div class="chips" id="auto-tags"></div>
+  <span class="label" id="auto-todos-h" hidden>할 일</span>
+  <ul class="todo-list" id="auto-todos"></ul>
+  <span class="label" id="auto-events-h" hidden>일정</span>
+  <ul class="todo-list" id="auto-events"></ul>
+  <div class="msg" id="auto-msg" aria-live="polite"></div>
+  <div class="row">
+    <button class="btn" id="auto-close">닫기</button>
+    <span class="grow"></span>
+    <button class="btn" id="auto-clear">지우기</button>
+    <button class="btn" id="auto-again">다시 정리</button>
+    <button class="btn primary" id="auto-todo-in" hidden>할 일을 메모에 넣기</button>
   </div>
 </div>
 

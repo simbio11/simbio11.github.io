@@ -9,6 +9,10 @@ import {
 } from "./ai.js";
 import { memos, audio, kv } from "./store.js";
 import { native } from "./native.js";
+import {
+  searchMemos, relatedMemos, makeIndex, needsTidy, hashOf, buildTidyPrompt, readTidy, eventDate, buildRecallPrompt, readRecall,
+  periodOf, memosIn, openTodos, upcomingEvents, buildReviewPrompt, reviewMemoBody, reviewNudge,
+} from "./brain.js";
 import { readShared, plainBody, readablePage, actionOf, actionsFor, defaultAction, buildSharePrompt, tidyShare, shareMemoBody } from "./share.js";
 
 const $ = (s) => document.querySelector(s);
@@ -26,11 +30,19 @@ const blank = () => ({
   stt: { mode: "browser", model: "" },
   weekStart: 1, pmGuess: true, hidden: [],
   askSpeed: "fast", // @명령: fast = 가벼운 모델·생각 줄이기, smart = 고른 모델 그대로
+  // 똑똑한 AI: 자동 정리, 비슷한 메모, 돌아보기 권하기. since = 자동 정리를 켠 때(그 전에 고친 메모는 따로 눌러야 정리)
+  smart: { tidy: true, related: true, review: true, since: 0 },
 });
 function loadSettings() {
-  try { const s = JSON.parse(lsGet(LS) || "null"); return s ? { ...blank(), ...s } : blank(); } catch { return blank(); }
+  try {
+    const s = JSON.parse(lsGet(LS) || "null");
+    const out = s ? { ...blank(), ...s } : blank();
+    out.smart = { ...blank().smart, ...(s && s.smart) };
+    return out;
+  } catch { return blank(); }
 }
 let S = loadSettings();
+if (!S.smart.since) { S.smart.since = Date.now(); try { localStorage.setItem(LS, JSON.stringify(S)); } catch { /* 다음에 */ } }
 function saveSettings() { try { localStorage.setItem(LS, JSON.stringify(S)); } catch { toast("설정을 저장하지 못했어요 (브라우저 저장 공간이 막힘)"); } }
 const keyOf = (pid) => (S.keys[pid] || "").trim();
 const baseOf = (pid) => (PROVIDERS[pid].custom ? (S.bases[pid] || "").trim().replace(/\/+$/, "") : PROVIDERS[pid].base);
@@ -81,6 +93,15 @@ function titleOf(body) {
   const rest = fm ? b.slice(fm[0].length) : b;
   const line = rest.split("\n").map((l) => l.replace(/^\s*(#{1,6}\s+|[-*•]\s+(\[[ xX]\]\s+)?|>\s*)/, "").trim()).find(Boolean);
   return (line || "").slice(0, 60) || "제목 없음";
+}
+// 목록·위젯에 쓸 제목: 직접 단 제목(머리말)이 없으면 자동 정리가 단 제목
+const autoTitle = (m) => (m.auto && m.auto.title && !FM.test(m.body) ? m.auto.title : "");
+const cardTitle = (m) => autoTitle(m) || titleOf(m.body);
+const autoTags = (m) => (m.auto && m.auto.tags) || [];
+const allTags = (m) => [...new Set([...tagsOf(m.body), ...autoTags(m)])];
+function cardPreview(m) {
+  if (!autoTitle(m)) return previewOf(m.body);
+  return m.body.split("\n").map((l) => l.trim()).filter(Boolean).join(" · ").slice(0, 120);
 }
 function previewOf(body) {
   const b = String(body || "");
@@ -453,9 +474,11 @@ function addTag(i, r) {
 }
 
 // ---- 입력
+let lastEdit = 0;
 function onInput() {
   cur.body = ta.value;
-  cur.updatedAt = Date.now();
+  cur.updatedAt = lastEdit = Date.now();
+  queueRelated();
   analyze();
   scheduleSave();
   renderMeta();
@@ -536,7 +559,7 @@ function flushSave() {
   dirty = false;
   return saveMemo(cur)
     .catch(() => say($("#memo-msg"), "저장하지 못했어요. 브라우저 저장 공간을 확인해 주세요.", "err"))
-    .then(() => { renderMeta(); refreshSide(); });
+    .then(() => { renderMeta(); refreshSide(); queueTidy(); });
 }
 // 넓은 화면에서 옆에 늘 보이는 목록을 새로 그린다
 function refreshSide() { if (wide && !$("#view-list").hidden) renderList(); }
@@ -590,7 +613,7 @@ function mdOf(m) {
   const body = m.body.endsWith("\n") ? m.body : m.body + "\n";
   if (body.startsWith("---\n")) return body;
   const p = stamp(new Date(m.createdAt));
-  return `${toFrontmatter({ title: titleOf(m.body), created: `${p.y}-${p.m}-${p.d} ${p.hh}:${p.mm}`, tags: ["Mneme"] })}\n${body}`;
+  return `${toFrontmatter({ title: cardTitle(m), created: `${p.y}-${p.m}-${p.d} ${p.hh}:${p.mm}`, tags: ["Mneme", ...autoTags(m)] })}\n${body}`;
 }
 function fileNameOf(m) { const p = stamp(new Date(m.createdAt)); return `${p.y}-${p.m}-${p.d} ${p.hh}${p.mm} ${safeTitle(titleOf(m.body))}.md`; }
 async function writeFile(m) {
@@ -633,6 +656,9 @@ function showMemo(m, { caretEnd = true } = {}) {
   say($("#memo-msg"), "");
   $("#try").hidden = all.some((x) => x.body.trim()) || Boolean(m.body.trim());
   refreshSide();
+  renderAuto();
+  renderRelated();
+  queueTidy(3000);
 }
 function openMemo(m) {
   flushSave();
@@ -815,7 +841,7 @@ async function togglePin(m) {
 let listTag = null;
 function renderTagFilter(have) {
   const counts = new Map();
-  for (const m of have) for (const t of tagsOf(m.body)) counts.set(t, (counts.get(t) || 0) + 1);
+  for (const m of have) for (const t of allTags(m)) counts.set(t, (counts.get(t) || 0) + 1);
   if (listTag && !counts.has(listTag)) listTag = null;
   const box = $("#tags");
   box.replaceChildren(...[...counts].sort((a, b) => b[1] - a[1]).slice(0, 24).map(([t, n]) => {
@@ -832,7 +858,9 @@ function renderList() {
   const terms = q.split(/\s+/).filter(Boolean);
   const have = all.filter((m) => m.body.trim() || (m.audioIds && m.audioIds.length));
   renderTagFilter(have);
-  const items = have.filter((m) => terms.every((t) => m.body.toLowerCase().includes(t)) && (!listTag || tagsOf(m.body).includes(listTag)))
+  $("#btn-recall").classList.toggle("primary", looksLikeQuestion(q));
+  const hay = (m) => `${m.body}\n${autoTitle(m)}\n${autoTags(m).join(" ")}`.toLowerCase();
+  const items = have.filter((m) => terms.every((t) => hay(m).includes(t)) && (!listTag || allTags(m).includes(listTag)))
     .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || b.updatedAt - a.updatedAt);
   listOrder = items;
   const box = $("#list");
@@ -842,11 +870,14 @@ function renderList() {
     if (cur && m.id === cur.id) card.setAttribute("aria-current", "true");
     const open = el("button", "open");
     open.type = "button";
-    open.append(el("span", "t", titleOf(m.body)));
-    const pv = previewOf(m.body);
+    open.append(el("span", "t", cardTitle(m)));
+    const pv = cardPreview(m);
     if (pv) open.append(el("span", "p", pv));
     const [d1, a1] = todoCount(m.body);
-    open.append(el("span", "m", [whenText(m.updatedAt), `${m.body.length}자`, a1 ? `할 일 ${d1}/${a1}` : "", m.pinned ? "고정" : "", m.audioIds && m.audioIds.length ? "녹음" : ""].filter(Boolean).join(" · ")));
+    const meta = el("span", "m", [whenText(m.updatedAt), `${m.body.length}자`, a1 ? `할 일 ${d1}/${a1}` : "", m.pinned ? "고정" : "", m.audioIds && m.audioIds.length ? "녹음" : ""].filter(Boolean).join(" · "));
+    const extraTags = autoTags(m).filter((t) => !tagsOf(m.body).includes(t));
+    if (extraTags.length) meta.append(" · ", el("span", "tg", extraTags.map((t) => `#${t}`).join(" ")));
+    open.append(meta);
     open.addEventListener("click", () => openMemo(m));
     const acts = el("div", "acts");
     const pin = el("button", "btn small" + (m.pinned ? " pin-on" : ""), m.pinned ? "고정됨" : "고정");
@@ -865,6 +896,12 @@ function renderList() {
   empty.textContent = have.length ? "찾는 메모가 없어요." : "아직 메모가 없어요.";
 }
 $("#search").addEventListener("input", renderList);
+// 물음처럼 쓰고 엔터 → 내 메모에 묻기
+$("#search").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || e.isComposing) return;
+  const q = e.currentTarget.value.trim();
+  if (looksLikeQuestion(q)) { e.preventDefault(); openRecall(q); }
+});
 
 // ======================= 아래 시트
 let sheetOpen = null;
@@ -886,6 +923,8 @@ function closeSheet() {
   if (was === "ai-sheet" && aiCtl) aiCtl.abort();
   if (was === "share-sheet" && shareCtl) shareCtl.abort();
   if (was === "more-sheet") cleanupAudio();
+  if (was === "recall-sheet" && recallCtl) recallCtl.abort();
+  if (was === "review-sheet" && reviewCtl) reviewCtl.abort();
 }
 $("#sheet-back").addEventListener("click", closeSheet);
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && sheetOpen) closeSheet(); });
@@ -971,7 +1010,7 @@ function nativeAction(a) {
   flushSave();
   if (cur.body.trim() || cur.audioIds.length) showMemo(blankMemo());
   selectTab("memo");
-  if (a.type === "voice") { if (!isListening()) startListening(); return; }
+  if (a.type === "voice") { if (!isListening()) { voiceQuick = cur; startListening(); } return; }
   focusEditor();
 }
 // 다른 앱에서 받은 글·링크: AI 키가 있으면 [가져와서 AI로] 창을, 없으면 예전처럼 바로 새 메모를
@@ -1008,7 +1047,7 @@ function pushWidget() {
   clearTimeout(widgetTimer);
   widgetTimer = setTimeout(() => {
     const items = all.filter((m) => m.body.trim()).sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || b.updatedAt - a.updatedAt)
-      .slice(0, 4).map((m) => ({ id: m.id, title: titleOf(m.body), preview: previewOf(m.body).slice(0, 80), at: m.updatedAt, pinned: Boolean(m.pinned) }));
+      .slice(0, 4).map((m) => ({ id: m.id, title: cardTitle(m), preview: cardPreview(m).slice(0, 80), at: m.updatedAt, pinned: Boolean(m.pinned) }));
     native.widget(items);
   }, 400);
 }
@@ -1041,6 +1080,8 @@ function setListen(state, text) {
   }
   if (state === "idle") { since = 0; $("#listen-time").textContent = "00:00"; keepAwake(false); }
   renderSuggest();
+  // 위젯·바로가기에서 말로 시작한 메모: 다 말하면 바로 저장하고 정리까지
+  if (state === "idle" && voiceQuick) { const m = voiceQuick; voiceQuick = null; setTimeout(() => finishVoice(m), 400); }
 }
 function insertSpoken(piece) {
   const t = String(piece || "").trim();
@@ -1843,6 +1884,7 @@ function refreshSettings() {
   $("#fx-state").textContent = fx ? `환율: ${fx.date}에 받은 값 (ExchangeRate-API)` : "환율: 아직 안 받음 (환율이 들어간 줄을 쓰면 받아 와요)";
   $("#week-start").value = String(S.weekStart);
   $("#pm-guess").checked = Boolean(S.pmGuess);
+  renderSmart();
 }
 $("#map-app").addEventListener("change", (e) => { S.mapApp = e.target.value; saveSettings(); analyze(); });
 $("#week-start").addEventListener("change", (e) => { S.weekStart = Number(e.target.value); saveSettings(); analyze(); });
@@ -1960,8 +2002,384 @@ $("#restore-file").addEventListener("change", async (e) => {
   } catch { toast("백업 파일을 읽지 못했어요. Mneme(예전 이름 퀵메모)에서 내보낸 .json 파일인지 확인해 주세요."); }
 });
 
+// ======================= 똑똑한 AI: 자동 정리 · 비슷한 메모 · 내 메모에 묻기 · 돌아보기 · 말하면 정리까지
+// 토큰 아끼기: 자동 정리는 메모 하나에 짧은 요청 한 번(가벼운 모델), 묻기는 기기 안에서 고른 메모 몇 개만, 비슷한 메모는 AI 없이
+const brainIdx = makeIndex();
+const QUESTION = /[?？]|언제|어디|뭐|무엇|누구|얼마|몇|어땠|했지|였지|갔지|더라|했나|있나|알려/;
+const looksLikeQuestion = (q) => QUESTION.test(String(q || "")) && String(q).trim().length >= 3;
+// 자동 정리·묻기·돌아보기에 쓸 모델: @명령과 같은 회사, 빠르게(가벼운 모델·생각 줄이기)
+function pickLight() {
+  const p = pickFor("@");
+  if (!p) return null;
+  const own = S.perTemplate["@"] && S.perTemplate["@"].provider === p.provider;
+  return { provider: p.provider, model: own ? p.model : fastModelOf(p.provider, modelList(p.provider)) || p.model, fast: true };
+}
+
+// ---- 자동 정리: 저장하고 잠시 뒤 뒤에서. 쓰는 중인 메모는 손대지 않는다
+let tidyTimer = 0, tidying = null, tidyStop = "", voiceQuick = null;
+function queueTidy(ms = 12000) {
+  if (!S.smart.tidy || tidyStop) return;
+  clearTimeout(tidyTimer);
+  tidyTimer = setTimeout(runTidy, ms);
+}
+const busyEditing = (m) => m === cur && (dirty || Date.now() - lastEdit < 10000 || Boolean(asking) || isListening());
+function tidyNext() {
+  return all.filter((m) => needsTidy(m, S.smart.since) && !busyEditing(m)).sort((a, b) => b.updatedAt - a.updatedAt)[0] || null;
+}
+async function runTidy() {
+  if (tidying || !S.smart.tidy || tidyStop || (navigator.onLine === false)) return;
+  const pick = pickLight();
+  if (!pick) return; // 키가 없으면 조용히 건너뛴다
+  const m = tidyNext();
+  if (!m) { if (cur && needsTidy(cur, S.smart.since)) queueTidy(); return; } // 쓰는 중이면 조금 뒤에
+  const ok = await tidyOne(m, pick);
+  if (ok) queueTidy(1500); // 다음 것
+}
+async function tidyOne(m, pick) {
+  const body = m.body;
+  const ctl = new AbortController();
+  tidying = { memo: m, ctl };
+  if (m === cur) renderAuto();
+  try {
+    const raw = await complete(pick.provider, cfg(pick.provider), pick.model, buildTidyPrompt(body, new Date()), ctl.signal, { json: true, fast: true });
+    m.auto = readTidy(parseJsonLoose(raw), body, new Date());
+  } catch (e) {
+    const code = e && e.code;
+    if (code === "auth" || code === "rate" || code === "notfound") {
+      // 키·한도 문제는 이번에 연 동안 멈춘다 (설정에 이유를 보여 준다)
+      tidyStop = e.message || "자동 정리를 멈췄어요";
+      renderSmart();
+      return false;
+    }
+    if (code === "network" || code === "cancelled") return false;
+    m.auto = { ...(m.auto || {}), h: hashOf(body), at: Date.now() }; // 형식이 어긋난 답: 같은 글로 다시 묻지 않는다
+  } finally {
+    tidying = null;
+    if (m === cur) renderAuto();
+  }
+  if (!all.includes(m)) return true; // 그새 지운 메모
+  try { await memos.put(m); } catch { /* 다음 저장 때 */ }
+  queueFile(() => writeFile(m));
+  pushWidget();
+  if (m === cur) renderAuto();
+  refreshSide();
+  if (!$("#view-list").hidden) renderList();
+  return true;
+}
+// 이 메모를 바로 정리 (말하기가 끝났을 때, [다시 정리])
+async function tidyNow(m, { quiet = false } = {}) {
+  const pick = pickLight();
+  if (!pick) { if (!quiet) toast("AI 회사 키를 넣으면 정리까지 해 줘요", { label: "설정", run: goSettings }); return false; }
+  for (let k = 0; tidying && k < 60; k++) await new Promise((r) => setTimeout(r, 500));
+  if (tidying) return false;
+  return tidyOne(m, pick);
+}
+function autoNote(m) {
+  const a = m.auto || {};
+  const bits = [a.title, (a.todos || []).length ? `할 일 ${a.todos.length}` : "", (a.events || []).length ? `일정 ${a.events.length}` : ""].filter(Boolean);
+  return bits.join(" · ");
+}
+// 위젯·바로가기 마이크: 다 말하면 저장 → 정리 → 알려 주기
+async function finishVoice(m) {
+  if (!m || !m.body.trim()) return;
+  await flushSave();
+  if (!S.smart.tidy || !needsTidy(m, 0)) { toast("받아 적어 저장했어요"); return; }
+  toast("받아 적었어요. 정리하는 중…");
+  const ok = await tidyNow(m);
+  if (ok && m.auto && m.auto.title) toast(`정리했어요: ${autoNote(m)}`, m === cur ? { label: "보기", run: openAuto } : null);
+}
+
+// 메모 아래 작은 줄: 자동 정리 결과
+function renderAuto() {
+  const row = $("#auto-row");
+  row.replaceChildren();
+  if (!cur) { row.hidden = true; return; }
+  if (tidying && tidying.memo === cur) { row.append(el("span", "lead", "AI가 정리하는 중…")); row.hidden = false; return; }
+  const a = cur.auto;
+  if (!a || !(a.title || (a.tags || []).length || (a.todos || []).length || (a.events || []).length) || FM.test(cur.body)) { row.hidden = true; return; }
+  row.append(el("span", "lead", "AI 정리"));
+  const add = (label, cls) => { const b = el("button", `chip mini${cls ? " " + cls : ""}`, label); b.type = "button"; b.addEventListener("click", openAuto); row.append(b); };
+  if (a.title) add(a.title);
+  for (const t of a.tags || []) if (!tagsOf(cur.body).includes(t)) add(`#${t}`, "tag");
+  if ((a.todos || []).length) add(`할 일 ${a.todos.length}`);
+  if ((a.events || []).length) add(`일정 ${a.events.length}`);
+  row.hidden = false;
+}
+function eventLine(e) { return `${e.date.slice(5).replace("-", ".")}${e.time ? " " + e.time : ""} ${e.what}`; }
+function addEvent(e) {
+  const r = eventDate(e);
+  if (native.has("calendar")) native.calendar(e.what, r).catch(() => openUrl(googleCalendarUrl(e.what, r)));
+  else openUrl(googleCalendarUrl(e.what, r));
+  toast(native.has("calendar") ? "캘린더에서 [저장]을 누르면 끝나요" : "구글 캘린더에서 [저장]을 누르면 끝나요");
+}
+function calButton(e) { const b = el("button", "btn small", "캘린더"); b.type = "button"; b.addEventListener("click", () => addEvent(e)); return b; }
+const missingTodos = (m) => ((m.auto && m.auto.todos) || []).filter((t) => !m.body.replace(/\s+/g, "").includes(t.replace(/\s+/g, "")));
+function openAuto() {
+  if (!cur) return;
+  const a = cur.auto || {};
+  $("#auto-title").textContent = a.title ? `제목: ${a.title}` : "아직 정리하지 않았어요.";
+  $("#auto-tags").replaceChildren(...(a.tags || []).map((t) => el("span", "chip mini tag", `#${t}`)));
+  const todos = a.todos || [], events = a.events || [];
+  $("#auto-todos-h").hidden = !todos.length;
+  $("#auto-todos").replaceChildren(...todos.map((t) => { const li = el("li"); li.append(el("span", "", "☐"), el("span", "grow", t)); return li; }));
+  $("#auto-events-h").hidden = !events.length;
+  $("#auto-events").replaceChildren(...events.map((e) => { const li = el("li"); li.append(el("span", "grow", eventLine(e)), calButton(e)); return li; }));
+  $("#auto-todo-in").hidden = !missingTodos(cur).length;
+  say($("#auto-msg"), a.at ? `${whenText(a.at)}에 정리${a.h && a.h !== hashOf(cur.body) ? " · 그 뒤에 메모가 바뀌어서 곧 다시 정리해요" : ""}` : "");
+  openSheet("auto-sheet");
+}
+$("#auto-close").addEventListener("click", closeSheet);
+$("#auto-todo-in").addEventListener("click", () => {
+  const add = missingTodos(cur);
+  if (!add.length) return;
+  closeSheet();
+  const v = ta.value.replace(/\s*$/, "");
+  setText(`${v}${v ? "\n\n" : ""}${add.map((t) => `- [ ] ${t}`).join("\n")}\n`);
+  toast(`할 일 ${add.length}개를 메모 끝에 넣었어요`);
+});
+$("#auto-again").addEventListener("click", async () => {
+  const m = cur;
+  if (!m || !m.body.trim()) return;
+  closeSheet();
+  await flushSave();
+  if (!isSaved(m)) return;
+  delete m.auto;
+  const ok = await tidyNow(m);
+  if (ok) toast(m.auto && m.auto.title ? `정리했어요: ${autoNote(m)}` : "정리할 내용이 없었어요");
+  else if (tidyStop) toast(tidyStop);
+});
+$("#auto-clear").addEventListener("click", async () => {
+  // 지우면 이 글 그대로인 동안은 다시 정리하지 않는다
+  cur.auto = { h: hashOf(cur.body), at: Date.now() };
+  closeSheet();
+  renderAuto();
+  if (isSaved(cur)) { await memos.put(cur).catch(() => {}); queueFile(() => writeFile(cur)); }
+  refreshSide();
+});
+
+// ---- 쓰는 중에 비슷한 예전 메모 (기기 안에서만)
+let relTimer = 0;
+function queueRelated() { clearTimeout(relTimer); relTimer = setTimeout(renderRelated, 900); }
+function renderRelated() {
+  const row = $("#related");
+  row.replaceChildren();
+  const rel = S.smart.related && cur ? relatedMemos(ta.value, all, { excludeId: cur.id, index: brainIdx }) : [];
+  if (!rel.length) { row.hidden = true; return; }
+  row.append(el("span", "lead", "비슷한 메모"));
+  for (const r of rel) {
+    const b = el("button", "chip mini", cardTitle(r.memo));
+    b.type = "button";
+    b.title = `겹치는 말: ${r.shared.slice(0, 4).join(", ")} · ${whenText(r.memo.updatedAt)}`;
+    b.addEventListener("click", () => openMemo(r.memo));
+    row.append(b);
+  }
+  row.hidden = false;
+}
+
+// ---- 내 메모에 묻기: 기기 안에서 찾은 메모 몇 개만 AI에 보낸다
+let recallCtl = null, recallHits = [], recallOut = "", recallQ = "";
+function openRecall(q = "") {
+  flushSave();
+  $("#recall-q").value = q;
+  recallHits = []; recallOut = "";
+  renderRecall();
+  say($("#recall-msg"), "");
+  openSheet("recall-sheet");
+  renderRecallUsing();
+  if (q) runRecall(); else setTimeout(() => $("#recall-q").focus(), 60);
+}
+function renderRecallUsing() {
+  const p = pickLight();
+  $("#recall-using").textContent = p ? `기기 안에서 관련 메모를 찾고, 그것만 ${shortLabel(p.provider)} · ${p.model}에 보내요` : "AI 키가 없으면 찾은 메모만 보여 줘요";
+}
+function renderRecall(cites = []) {
+  const box = $("#recall-hits");
+  box.replaceChildren(...recallHits.map((h, k) => {
+    const b = el("button", "hit" + (cites.includes(k + 1) ? " cited" : ""));
+    b.type = "button";
+    b.append(el("span", "n", `[${k + 1}]`), el("span", "t", cardTitle(h.memo)), el("span", "p", `${whenText(h.memo.createdAt)} · ${h.snippet}`));
+    b.addEventListener("click", () => { closeSheet(); openMemo(h.memo); });
+    return b;
+  }));
+  $("#recall-hits-h").hidden = !recallHits.length;
+  $("#recall-answer").hidden = !recallOut;
+  $("#recall-answer").textContent = recallOut;
+  $("#recall-done").hidden = !recallOut && !recallCtl;
+  $("#recall-copy").hidden = $("#recall-save").hidden = !recallOut || Boolean(recallCtl);
+  $("#recall-stop").hidden = !recallCtl;
+}
+async function runRecall() {
+  const q = $("#recall-q").value.trim();
+  if (!q) return;
+  if (recallCtl) recallCtl.abort();
+  recallQ = q; recallOut = "";
+  recallHits = searchMemos(all, q, new Date(), { limit: 6, index: brainIdx });
+  renderRecall();
+  if (!recallHits.length) { say($("#recall-msg"), all.length ? "관련 메모를 찾지 못했어요. 다른 낱말로 물어보세요." : "아직 메모가 없어요."); return; }
+  const pick = pickLight();
+  if (!pick) { say($("#recall-msg"), `관련 메모 ${recallHits.length}개를 찾았어요. AI 키를 넣으면 답까지 해 줘요.`); return; }
+  const ctl = recallCtl = new AbortController();
+  say($("#recall-msg"), `메모 ${recallHits.length}개를 보고 답하는 중…`);
+  renderRecall();
+  try {
+    const out = await complete(pick.provider, cfg(pick.provider), pick.model, buildRecallPrompt(q, recallHits, new Date()), ctl.signal, {
+      json: false, fast: true, onText: (t) => { if (recallCtl === ctl) { recallOut = t.replace(/\*\*(.+?)\*\*/g, "$1"); $("#recall-answer").hidden = false; $("#recall-answer").textContent = recallOut; } },
+    });
+    if (recallCtl !== ctl) return;
+    const r = readRecall(out, recallHits.length);
+    recallOut = r.text;
+    recallCtl = null;
+    say($("#recall-msg"), "");
+    renderRecall(r.cites);
+  } catch (e) {
+    if (recallCtl !== ctl) return;
+    recallCtl = null;
+    say($("#recall-msg"), e && e.code === "cancelled" ? "멈췄어요." : (e && e.message) || "답을 받지 못했어요.", e && e.code === "cancelled" ? "" : "err");
+    renderRecall();
+  }
+}
+$("#btn-recall").addEventListener("click", () => { const q = $("#search").value.trim(); openRecall(looksLikeQuestion(q) ? q : ""); });
+$("#recall-form").addEventListener("submit", (e) => { e.preventDefault(); runRecall(); });
+$("#recall-stop").addEventListener("click", () => { if (recallCtl) recallCtl.abort(); });
+$("#recall-close").addEventListener("click", closeSheet);
+$("#recall-copy").addEventListener("click", () => copyText(recallOut));
+$("#recall-save").addEventListener("click", () => {
+  const src = recallHits.map((h, k) => `[${k + 1}] ${cardTitle(h.memo)} (${whenText(h.memo.createdAt)})`).join("\n");
+  const m = blankMemo();
+  m.body = `Q. ${recallQ}\n\n${recallOut}\n\n찾은 메모\n${src}\n`;
+  flushSave();
+  saveMemo(m).catch(() => toast("저장하지 못했어요"));
+  closeSheet();
+  showMemo(m, { caretEnd: false });
+  selectTab("memo");
+  toast("답을 새 메모로 저장했어요");
+});
+
+// ---- 하루·주간 돌아보기: 숫자·남은 할 일·다가오는 일정은 기기 안에서, 요약만 AI로
+const REVIEW_KINDS = [["today", "오늘"], ["yesterday", "어제"], ["week", "이번 주"], ["lastweek", "지난주"]];
+let reviewKind = "today", reviewCtl = null, reviewOut = "", reviewFor = "";
+function reviewData() {
+  const now = new Date();
+  const p = periodOf(reviewKind, now, Number(S.weekStart));
+  const list = memosIn(all, p).filter((m) => !/#돌아보기\s*$/.test(m.body.trim()));
+  return { p, list, todos: openTodos(all, { limit: 30 }), events: upcomingEvents(all, now, 14) };
+}
+function openReview(kind) {
+  if (kind) reviewKind = kind;
+  flushSave();
+  renderReview();
+  say($("#review-msg"), "");
+  openSheet("review-sheet");
+}
+function renderReview() {
+  const { p, list, todos, events } = reviewData();
+  $("#review-chips").replaceChildren(...REVIEW_KINDS.map(([k, label]) => {
+    const b = el("button", "chip", label);
+    b.type = "button";
+    b.setAttribute("aria-pressed", String(k === reviewKind));
+    b.addEventListener("click", () => { if (reviewCtl) reviewCtl.abort(); reviewKind = k; say($("#review-msg"), ""); renderReview(); });
+    return b;
+  }));
+  $("#review-stat").textContent = `${p.label}(${p.days}) 쓴 메모 ${list.length}개 · 남은 할 일 ${todos.length}개${events.length ? ` · 2주 안 일정 ${events.length}개` : ""}`;
+  const show = reviewFor === reviewKind && reviewOut;
+  $("#review-answer").hidden = !show;
+  $("#review-answer").textContent = show ? reviewOut : "";
+  $("#review-todos-h").hidden = !todos.length;
+  $("#review-todos").replaceChildren(...todos.slice(0, 15).map((t) => {
+    const li = el("li");
+    const from = el("button", "link from", cardTitle(t.memo).slice(0, 18));
+    from.type = "button";
+    from.addEventListener("click", () => { closeSheet(); openMemo(t.memo); });
+    li.append(el("span", "", "☐"), el("span", "grow", t.text), from);
+    return li;
+  }));
+  $("#review-events-h").hidden = !events.length;
+  $("#review-events").replaceChildren(...events.slice(0, 8).map((x) => { const li = el("li"); li.append(el("span", "grow", eventLine(x.event)), calButton(x.event)); return li; }));
+  $("#review-run").disabled = !list.length || Boolean(reviewCtl);
+  $("#review-run").textContent = show ? "다시 요약" : "AI로 요약";
+  $("#review-stop").hidden = !reviewCtl;
+  $("#review-save").hidden = !show || Boolean(reviewCtl);
+}
+$("#review-run").addEventListener("click", async () => {
+  const pick = pickLight();
+  if (!pick) { say($("#review-msg"), "AI 회사 키를 넣으면 요약해 줘요. 남은 할 일과 일정은 키 없이도 보여요.", "err"); return; }
+  const { p, list, todos } = reviewData();
+  if (!list.length) return;
+  const kind = reviewKind;
+  const ctl = reviewCtl = new AbortController();
+  reviewFor = kind; reviewOut = "";
+  renderReview();
+  say($("#review-msg"), `메모 ${list.length}개를 요약하는 중…`);
+  try {
+    const out = await complete(pick.provider, cfg(pick.provider), pick.model, buildReviewPrompt(p, list, todos, new Date()), ctl.signal, {
+      json: false, fast: true, onText: (t) => { if (reviewCtl === ctl) { reviewOut = t.replace(/\*\*(.+?)\*\*/g, "$1"); $("#review-answer").hidden = false; $("#review-answer").textContent = reviewOut; } },
+    });
+    if (reviewCtl !== ctl) return;
+    reviewOut = String(out || "").replace(/\*\*(.+?)\*\*/g, "$1").trim();
+    say($("#review-msg"), "");
+  } catch (e) {
+    if (reviewCtl !== ctl) return;
+    say($("#review-msg"), e && e.code === "cancelled" ? "멈췄어요." : (e && e.message) || "요약하지 못했어요.", e && e.code === "cancelled" ? "" : "err");
+  } finally {
+    if (reviewCtl === ctl) { reviewCtl = null; renderReview(); }
+  }
+});
+$("#review-stop").addEventListener("click", () => { if (reviewCtl) reviewCtl.abort(); });
+$("#review-close").addEventListener("click", closeSheet);
+$("#review-save").addEventListener("click", () => {
+  const { p, todos, events } = reviewData();
+  const m = blankMemo();
+  m.body = reviewMemoBody(p, reviewOut, todos, events);
+  flushSave();
+  saveMemo(m).catch(() => toast("저장하지 못했어요"));
+  closeSheet();
+  showMemo(m, { caretEnd: false });
+  selectTab("memo");
+  toast("돌아보기를 새 메모로 저장했어요");
+});
+$("#btn-review").addEventListener("click", () => openReview());
+// 저녁 8시 뒤 처음 열면 오늘을, 일요일 저녁엔 한 주를 한 번 권한다
+const NUDGE_KEY = "mneme.reviewNudge";
+function maybeNudge() {
+  if (!S.smart.review || sheetOpen || isListening()) return;
+  const now = new Date();
+  const kind = reviewNudge(now, lsGet(NUDGE_KEY) || "");
+  if (!kind) return;
+  const n = memosIn(all, periodOf(kind, now, Number(S.weekStart))).length;
+  if (!n) return;
+  lsSet(NUDGE_KEY, `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`);
+  toast(kind === "week" ? `이번 주 메모 ${n}개를 썼어요. 돌아볼까요?` : `오늘 메모 ${n}개를 썼어요. 돌아볼까요?`, { label: "돌아보기", run: () => openReview(kind) });
+}
+
+// ---- 설정: 똑똑한 AI
+function renderSmart() {
+  $("#smart-tidy").checked = Boolean(S.smart.tidy);
+  $("#smart-related").checked = Boolean(S.smart.related);
+  $("#smart-review").checked = Boolean(S.smart.review);
+  const old = S.smart.tidy ? all.filter((m) => needsTidy(m, 0) && !needsTidy(m, S.smart.since)).length : 0;
+  $("#tidy-old-wrap").hidden = !old && !tidyStop;
+  $("#tidy-old").hidden = !old;
+  $("#tidy-old-text").textContent = tidyStop ? `자동 정리를 잠시 멈췄어요: ${tidyStop}` : `켜기 전에 쓴 메모 ${old}개는 아직 정리하지 않았어요. 하나에 짧은 요청 한 번씩 써요.`;
+}
+$("#smart-tidy").addEventListener("change", (e) => {
+  S.smart.tidy = e.target.checked;
+  if (S.smart.tidy) { S.smart.since = Date.now(); tidyStop = ""; queueTidy(2000); } else clearTimeout(tidyTimer);
+  saveSettings(); renderSmart(); renderAuto();
+});
+$("#smart-related").addEventListener("change", (e) => { S.smart.related = e.target.checked; saveSettings(); renderRelated(); });
+$("#smart-review").addEventListener("change", (e) => { S.smart.review = e.target.checked; saveSettings(); });
+$("#tidy-old").addEventListener("click", () => {
+  if (!pickLight()) { toast("AI 회사 키를 먼저 넣어 주세요"); return; }
+  S.smart.since = 1; // 예전 메모까지 모두
+  tidyStop = "";
+  saveSettings(); renderSmart();
+  queueTidy(300);
+  toast("예전 메모를 하나씩 정리할게요. 앱을 켜 둔 동안 진행돼요.");
+});
+
 // ======================= 나갈 때 저장
 document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) { queueTidy(4000); setTimeout(maybeNudge, 800); }
   if (document.hidden) {
     flushSave();
     if (listening) say($("#memo-msg"), "화면을 벗어나면 받아쓰기가 멈출 수 있어요.");
@@ -2012,8 +2430,10 @@ async function init() {
     $("#stt-browser-label").innerHTML = "휴대폰 음성 인식 <small>무료. 말하는 동안 바로 글자가 들어가요. 멈추기 전까지 계속 들어요.</small>";
   }
   const started = await native.init({ onAction: nativeAction, onBack: nativeBack });
+  queueTidy(6000);
   if (shared || started) return;
-  if (q.has("voice")) startListening();
+  setTimeout(maybeNudge, 1500);
+  if (q.has("voice")) { voiceQuick = cur; startListening(); }
   else if (native.is || native.desktop) focusEditor(); // 앱은 열자마자 바로 쓸 수 있게
   else if (matchMedia("(pointer: fine)").matches) ta.focus();
 }
