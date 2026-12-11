@@ -147,6 +147,7 @@ button:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px soli
 .mirror .mlink { text-decoration: underline solid var(--accent); text-decoration-thickness: 1.5px; text-underline-offset: 5px; }
 .mirror .tag { background: var(--soft); border-radius: 6px; box-shadow: 0 0 0 2px var(--soft); }
 .mirror .done { text-decoration: line-through var(--ghost); text-decoration-thickness: 2px; }
+.mirror .ans { background: var(--soft); border-radius: 4px; box-shadow: 0 0 0 2px var(--soft); }
 .mirror .ai { background: var(--soft); border-radius: 6px; box-shadow: 0 0 0 3px var(--soft); }
 /* @AI: 기다리는 동안, 그리고 고르기 전의 수정본 */
 .mirror .ghost.busy { color: var(--accent); animation: qm-pulse 1.4s ease-in-out infinite; }
@@ -260,6 +261,7 @@ input.mono { font-family: var(--mono); font-size: 0.86rem; }
 @media (max-width: 380px) { .pick-row { grid-template-columns: 1fr; } }
 fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
 .radio { display: flex; gap: 10px; align-items: flex-start; font-size: 0.92rem; }
+.radio.sub { margin-left: 28px; }
 .radio input { margin-top: 5px; accent-color: var(--accent); }
 .radio small { display: block; color: var(--muted); font-size: 0.8rem; }
 .words { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -435,7 +437,7 @@ body.wide .sheet .handle { display: none; }
         <li><code>@</code>로 AI에게: <code>@요약</code> <code>@할일</code> <code>@일정</code> <code>@번역 일본어</code> <code>@맞춤법</code> 또는 <code>@아무 질문</code> → 엔터(또는 [AI에게 보내기])를 누르면 그 자리에 <b>AI 수정본</b>이 떠요. [적용]이나 [되돌리기]를 고르세요.</li>
         <li>@명령마다 답하는 꼴이 달라요: <code>@설명 사과</code>처럼 낱말을 주면 전자사전처럼, 문장이면 백과사전처럼. <code>@사전</code> <code>@비교</code> <code>@장단점</code> <code>@퀴즈</code> <code>@답장</code> <code>@태그</code>도 있어요. 질문도 '방법·추천·비교·이유·글쓰기·목록' 같은 물음에 맞춰 답해요.</li>
         <li>더 많은 @명령: <code>@한줄</code> <code>@쉽게</code> <code>@키워드</code> <code>@체크리스트</code> <code>@계획</code> <code>@회의록</code> <code>@일기</code> <code>@블로그</code> <code>@SNS</code> <code>@발표</code> <code>@개요</code> <code>@암기</code> <code>@반론</code> <code>@결정</code> <code>@이름</code> <code>@말투</code> <code>@줄이기</code> <code>@영작</code> <code>@예문</code> <code>@유의어</code> <code>@어원</code> <code>@한자</code> <code>@레시피</code> <code>@가계부</code> <code>@코드</code>. <code>@도움</code>을 치고 엔터를 누르면 전체 목록이 메모에 들어가요(AI 키 없이도 돼요).</li>
-        <li>똑똑한 AI: 그냥 적기만 하면 저장 뒤 AI가 <b>제목·태그를 달고 할 일·일정을 뽑아</b> 메모 아래에 보여 줘요(본문은 그대로). 쓰는 중엔 <b>비슷한 예전 메모</b>가 떠요. [목록 → 묻기]에 <code>지난달 치과 언제 갔지?</code>처럼 물으면 메모에서 찾아 답하고, [돌아보기]로 오늘·이번 주를 요약하고 남은 할 일을 모아 봐요. 위젯 마이크로 말하면 받아 적고 정리까지 해요.</li>
+        <li>똑똑한 AI: 그냥 적기만 하면 저장 뒤 AI가 <b>제목·태그를 달고 할 일·일정을 뽑아</b> 메모 아래에 보여 줘요(본문은 그대로). 쓰는 중엔 <b>비슷한 예전 메모</b>가 떠요. [목록 → 묻기]에 <code>지난달 치과 언제 갔지?</code>처럼 물으면 메모에서 찾아 답하고, [돌아보기]로 오늘·이번 주를 요약하고 남은 할 일을 모아 봐요. 위젯 마이크로 말하면 받아 적고 정리까지 해요. <code>어제 날씨가 어땠지?</code>처럼 <b>?로 끝나는 줄</b>을 적으면 @ 없이도 잠시 뒤 그 아래에 답이 달려요(날씨처럼 메모 밖 정보는 웹 검색).</li>
         <li>가져와서 AI로: 다른 앱에서 글을 고르거나 [공유 → Mneme]를 누르면(웹 페이지 링크도) 요약·정리 노트·핵심 문장·할 일·일정·번역·다듬기·답장 쓰기를 골라 <b>메모로 저장</b>하거나 <b>복사</b>해 다른 데 붙여 넣을 수 있어요. 위의 클립보드 단추로 붙여 넣어도 돼요.</li>
       </ul>
       <div class="row"><button class="btn small" id="try-features">기능 둘러보기 메모 만들기</button></div>
@@ -462,7 +464,11 @@ body.wide .sheet .handle { display: none; }
       <label class="radio"><input type="checkbox" id="smart-tidy"><span>자동 정리 <small>저장하고 잠시 뒤, 쓰는 데 방해 없이 제목·태그를 달고 할 일·일정을 뽑아요. 아주 짧은 메모는 건너뛰어요. 메모 하나에 가벼운 모델로 짧게 한 번만 물어요.</small></span></label>
       <div class="row" id="tidy-old-wrap" hidden><span class="grow hint" id="tidy-old-text"></span><button class="btn small" id="tidy-old">예전 메모도 정리</button></div>
       <label class="radio"><input type="checkbox" id="smart-related"><span>비슷한 메모 보여 주기 <small>쓰는 중에 비슷한 예전 메모를 메모 아래에 띄워요. 기기 안에서만 찾아서 AI를 쓰지 않아요.</small></span></label>
+      <label class="radio"><input type="checkbox" id="smart-answer"><span>?로 끝나는 질문에 답 달기 <small>메모에 <code>어제 날씨가 어땠지?</code>처럼 ?로 끝나는 줄을 적고 잠시 손을 떼면, 그 줄 바로 아래에 AI 답이 <code>&gt;</code>로 달려요. 내 일은 내 메모에서 찾아 답해요. 같은 질문은 한 번만 답하고, 답을 지워도 다시 묻지 않아요.</small></span></label>
+      <label class="radio sub"><input type="checkbox" id="smart-web"><span>메모에 없는 건 웹 검색으로 찾기 <small>날씨·뉴스·영업시간처럼 메모 밖 정보가 필요할 때만 찾아요. Claude·Gemini·OpenAI·OpenRouter 키에서 되고, 찾을 때마다 그 회사 요금이 조금 더 붙어요.</small></span></label>
+      <p class="hint" id="answer-note" hidden></p>
       <label class="radio"><input type="checkbox" id="smart-review"><span>돌아보기 알려 주기 <small>저녁 8시 뒤 앱을 열면 하루 돌아보기를, 일요일엔 한 주 돌아보기를 한 번 권해요.</small></span></label>
+      <label class="radio"><input type="checkbox" id="smart-keyhint"><span>키가 없을 때 알려 주기 <small>AI 키가 없어서 질문에 답하거나 정리하지 못하면 메모 아래에 짧게 알려요.</small></span></label>
       <p class="hint">[목록 → 묻기]는 메모 전체를 보내지 않아요. 기기 안에서 관련 메모 몇 개만 골라 그것만 AI에 보내요. 홈 화면 위젯의 마이크로 말하면 받아 적고 바로 정리까지 해요. @명령은 그대로 쓸 수 있어요.</p>
     </div>
     <div class="panel">
