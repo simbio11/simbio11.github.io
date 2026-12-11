@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 웹 화면(index.html)과 같은 색: "종이와 먹" 테마 — 흰 종이·옅은 회색 바탕, 먹색 글씨, 파랑 하나 -->
-    <color name="qm_brand">#2563EB</color>
-    <color name="qm_bg">#FAFAF9</color>
-    <color name="qm_surface">#FFFFFF</color>
-    <color name="qm_ink">#18181B</color>
-    <color name="qm_muted">#5C5F66</color>
-    <color name="qm_line">#E6E6E3</color>
-    <color name="qm_soft">#EEF3FE</color>
+    <!-- 웹 화면(index.html)과 같은 색: "양피지와 먹" — 신화 시리즈 공통 양피지 바탕·상아 카드, 먹색 글씨, 머리띠 파랑 하나 -->
+    <color name="qm_brand">#3A5F94</color>
+    <color name="qm_bg">#F4F0E6</color>
+    <color name="qm_surface">#FFFDF8</color>
+    <color name="qm_ink">#1E1B16</color>
+    <color name="qm_muted">#6B6356</color>
+    <color name="qm_line">#E2DACA</color>
+    <color name="qm_soft">#E6ECF4</color>
     <color name="qm_on_brand">#FFFFFF</color>
-    <color name="colorPrimary">#2563EB</color>
-    <color name="colorPrimaryDark">#1D4ED8</color>
-    <color name="colorAccent">#2563EB</color>
+    <color name="colorPrimary">#3A5F94</color>
+    <color name="colorPrimaryDark">#2F4E7A</color>
+    <color name="colorAccent">#3A5F94</color>
 </resources>

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
-<meta name="theme-color" content="#fafaf9" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#111113" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f4f0e6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#11100d" media="(prefers-color-scheme: dark)">
 <title>Mneme</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="favicon-64.png" type="image/png" sizes="64x64">
@@ -15,22 +15,23 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600&text=Mneme&display=swap">
 <style>
 /* 한 손 메모장: 위에 도구 줄, 가운데 메모 한 장, 키보드 바로 위에 제안 줄 */
-/* Mneme 테마 "종이와 먹" (2026-12): 장식 없이 깔끔하게. 흰 종이·옅은 회색 바탕에 먹색 글씨,
-   색은 파랑 하나만(날짜 밑줄·커서·고른 표시·포커스). 주 단추는 먹색. 그라데이션·빛 번짐 없음.
+/* Mneme 테마 "양피지와 먹" (2026-12): 장식 없이 깔끔하게. 신화 시리즈(미다스·Mneme·헬리오스) 공통 바탕 —
+   양피지 화면·상아 카드에 먹색 글씨, 색은 아이콘 머리띠 파랑(#3A5F94) 하나만(날짜 밑줄·커서·고른 표시·포커스).
+   주 단추는 먹색. 그라데이션·빛 번짐 없음.
    글자 대비는 WCAG AA(4.5:1) 이상. 색·그림자·둥글기·움직임은 토큰으로 묶었고,
    움직임 줄이기 설정을 켜면 모든 움직임이 멈춘다 */
 :root {
   /* 색 */
-  --bg: #fafaf9; --surface: #ffffff; --raise: #f7f7f6; --sub: #f4f4f3; --ink: #18181b; --muted: #5c5f66; --line: #e6e6e3; --line-2: #d4d4d0;
-  --ghost: #8e9097; --accent: #2563eb; --accent-2: #1d4ed8; --accent-ink: #ffffff;
-  --primary: #18181b; --primary-2: #2e2e33; --primary-ink: #ffffff;
-  --soft: #eef3fe; --ring: rgba(37, 99, 235, 0.2); --aip: #e4f4e9;
+  --bg: #f4f0e6; --surface: #fffdf8; --raise: #faf7f0; --sub: #efe9dc; --ink: #1e1b16; --muted: #6b6356; --line: #e2daca; --line-2: #d3c9b5;
+  --ghost: #968d7b; --accent: #3a5f94; --accent-2: #2f4e7a; --accent-ink: #ffffff;
+  --primary: #1e1b16; --primary-2: #35302a; --primary-ink: #fffdf8;
+  --soft: #e6ecf4; --ring: rgba(58, 95, 148, 0.22); --aip: #e4f4e9;
   --warn: #b45309; --rec: #c2362f; --rec-ink: #ffffff; --rec-ring: rgba(194, 54, 47, 0.22); --rec-soft: rgba(194, 54, 47, 0.06); --ok: #15803d;
-  --tab-on: #ffffff; --glass: rgba(255, 255, 255, 0.9); --scrim: rgba(17, 17, 19, 0.32);
-  /* 그림자: 중립 회색, 얕게 */
-  --sh-1: 0 1px 2px rgba(16, 16, 20, 0.05);
-  --sh-2: 0 6px 16px -6px rgba(16, 16, 20, 0.12), 0 2px 4px rgba(16, 16, 20, 0.04);
-  --sh-3: 0 24px 56px -20px rgba(16, 16, 20, 0.28), 0 8px 20px -10px rgba(16, 16, 20, 0.12);
+  --tab-on: #fffdf8; --glass: rgba(255, 253, 248, 0.9); --scrim: rgba(30, 27, 22, 0.32);
+  /* 그림자: 먹빛, 얕게 */
+  --sh-1: 0 1px 2px rgba(30, 27, 22, 0.05);
+  --sh-2: 0 6px 16px -6px rgba(30, 27, 22, 0.12), 0 2px 4px rgba(30, 27, 22, 0.04);
+  --sh-3: 0 24px 56px -20px rgba(30, 27, 22, 0.28), 0 8px 20px -10px rgba(30, 27, 22, 0.12);
   --sh-in: inset 0 1px 0 rgba(255, 255, 255, 0.6);
   /* 둥글기 */
   --r-sm: 9px; --r-md: 12px; --r-lg: 16px; --r-xl: 22px;
@@ -45,12 +46,12 @@
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #111113; --surface: #18181b; --raise: #1f1f23; --sub: #1f1f23; --ink: #ededef; --muted: #a1a1aa; --line: #2a2a2f; --line-2: #3b3b42;
-    --ghost: #75757e; --accent: #6b9bff; --accent-2: #8ab0ff; --accent-ink: #0b1220;
-    --primary: #ededef; --primary-2: #ffffff; --primary-ink: #18181b;
-    --soft: #1b2436; --ring: rgba(107, 155, 255, 0.3); --aip: #12301e;
+    --bg: #11100d; --surface: #1c1a16; --raise: #22201b; --sub: #282520; --ink: #efe9dc; --muted: #9a917f; --line: #36322b; --line-2: #4a453c;
+    --ghost: #7d7566; --accent: #6b9bdb; --accent-2: #8db3e6; --accent-ink: #11100d;
+    --primary: #efe9dc; --primary-2: #fffdf8; --primary-ink: #1c1a16;
+    --soft: #1e2633; --ring: rgba(107, 155, 219, 0.3); --aip: #12301e;
     --warn: #f0a54a; --rec: #f27a6f; --rec-ink: #1f0806; --rec-ring: rgba(242, 122, 111, 0.28); --rec-soft: rgba(242, 122, 111, 0.1); --ok: #4ade80;
-    --tab-on: #2a2a30; --glass: rgba(24, 24, 27, 0.9); --scrim: rgba(0, 0, 0, 0.58);
+    --tab-on: #2e2b25; --glass: rgba(28, 26, 22, 0.9); --scrim: rgba(0, 0, 0, 0.58);
     --sh-1: 0 1px 2px rgba(0, 0, 0, 0.4); --sh-2: 0 8px 22px -8px rgba(0, 0, 0, 0.6), 0 2px 4px rgba(0, 0, 0, 0.3);
     --sh-3: 0 28px 64px -20px rgba(0, 0, 0, 0.75), 0 10px 24px -10px rgba(0, 0, 0, 0.5); --sh-in: inset 0 1px 0 rgba(255, 255, 255, 0.03);
     color-scheme: dark;
@@ -183,7 +184,7 @@ button:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px soli
 .suggest {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 14; display: flex; gap: 6px; overflow-x: auto;
   background: var(--glass); -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5);
-  border-top: 1px solid var(--line); box-shadow: 0 -6px 20px -16px rgba(16, 16, 20, 0.2);
+  border-top: 1px solid var(--line); box-shadow: 0 -6px 20px -16px rgba(30, 27, 22, 0.2);
   padding: 8px max(10px, env(safe-area-inset-right, 0px)) calc(8px + env(safe-area-inset-bottom, 0px)) max(10px, env(safe-area-inset-left, 0px));
   scrollbar-width: none; animation: fade-in var(--t-2) var(--ease) backwards;
 }
