@@ -5,11 +5,12 @@
 // - 링크·전화·메일은 컴퓨터 기본 앱으로, 파일 저장은 저장 창으로
 const {
   app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, shell, Notification,
-  protocol, net, dialog, nativeImage, nativeTheme, screen, powerMonitor,
+  protocol, net, dialog, nativeImage, nativeTheme, screen, powerMonitor, clipboard,
 } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const { pathToFileURL } = require("node:url");
+const folderFs = require("./folder.js");
 
 const HOST = "quickmemo"; // 예전 이름 그대로 (메모가 이 주소에 묶여 있다)
 const ORIGIN = `app://${HOST}`;
@@ -157,6 +158,36 @@ const fromApp = (e) => {
   const url = (e.senderFrame && e.senderFrame.url) || "";
   return !url || url === "about:blank" || url.startsWith(`${ORIGIN}/`); // (Node의 URL은 app: 주소의 origin을 "null"로 읽는다)
 };
+// 공유·붙여 넣기로 받은 웹 페이지 읽기 (AI 요약·정리용): http·https만, 이 컴퓨터·집 안 네트워크 주소는 읽지 않는다
+const FETCH_MAX = 3 * 1024 * 1024;
+const LOCAL_HOST = /^(localhost|.*\.local|.*\.localhost|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|169\.254\.\d+\.\d+|0\.0\.0\.0|\[?::1?\]?|\[?f[cd][0-9a-f]*:.*)$/i;
+async function fetchPage(raw) {
+  let url;
+  try { url = new URL(String(raw || "")); } catch { return { error: "주소를 읽지 못했어요" }; }
+  if (!/^https?:$/.test(url.protocol)) return { error: "http·https 주소만 읽을 수 있어요" };
+  if (LOCAL_HOST.test(url.hostname)) return { error: "이 컴퓨터나 집 안 네트워크 주소는 읽지 않아요" };
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 20000);
+  try {
+    const res = await net.fetch(url.toString(), {
+      signal: ctl.signal,
+      headers: { Accept: "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5", "Accept-Language": "ko-KR,ko;q=0.9,en;q=0.7" },
+    });
+    if (!res.ok) return { error: `페이지를 열지 못했어요 (${res.status})` };
+    const ctype = res.headers.get("content-type") || "";
+    if (ctype && !/^text\/|html|xml/i.test(ctype)) return { error: `글로 된 페이지가 아니에요 (${ctype.split(";")[0]})` };
+    const buf = Buffer.from(await res.arrayBuffer()).subarray(0, FETCH_MAX);
+    let cs = (/charset=([\w-]+)/i.exec(ctype) || [])[1];
+    if (!cs) cs = (/<meta[^>]+charset\s*=\s*["']?([\w-]+)/i.exec(buf.subarray(0, 4096).toString("latin1")) || [])[1];
+    let html;
+    try { html = new TextDecoder(cs || "utf-8").decode(buf); } catch { html = new TextDecoder("utf-8").decode(buf); }
+    return { url: res.url || url.toString(), html };
+  } catch (e) {
+    return { error: ctl.signal.aborted ? "페이지가 너무 늦게 와서 멈췄어요" : "페이지를 받아 오지 못했어요" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
 function ipc() {
   ipcMain.on("qm-info", (e) => {
     e.returnValue = fromApp(e) ? { platform: process.platform, version: app.getVersion(), hotkey: hotkeyOk ? HOTKEY_LABEL : "" } : {};
@@ -182,6 +213,25 @@ function ipc() {
     arm(item);
     return {};
   });
+  ipcMain.handle("qm-fetch", (e, url) => (fromApp(e) ? fetchPage(url) : { error: "막힌 요청" }));
+  ipcMain.handle("qm-clip-read", (e) => (fromApp(e) ? { text: clipboard.readText() } : { text: "" }));
+  // 고른 폴더에 메모를 .md로 자동 저장 (폴더 경로는 이 컴퓨터의 prefs.json에만 둔다)
+  ipcMain.handle("qm-folder-pick", async (e) => {
+    if (!fromApp(e)) return null;
+    const cur = prefs().folder;
+    const res = await dialog.showOpenDialog(win, {
+      title: "메모를 저장할 폴더",
+      defaultPath: cur || app.getPath("documents"),
+      properties: ["openDirectory", "createDirectory", "promptToCreate"],
+    });
+    if (res.canceled || !res.filePaths || !res.filePaths[0]) return null;
+    setPref("folder", res.filePaths[0]);
+    return folderFs.folderInfo(res.filePaths[0]);
+  });
+  ipcMain.handle("qm-folder-info", (e) => (fromApp(e) ? folderFs.folderInfo(prefs().folder) : null));
+  ipcMain.handle("qm-folder-write", (e, r) => (fromApp(e) && r ? folderFs.writeIn(prefs().folder, r.name, r.text) : { error: "막힌 요청" }));
+  ipcMain.handle("qm-folder-remove", (e, r) => (fromApp(e) && r ? folderFs.removeIn(prefs().folder, r.name) : { error: "막힌 요청" }));
+  ipcMain.handle("qm-folder-clear", (e) => { if (fromApp(e)) setPref("folder", ""); return {}; });
   ipcMain.handle("qm-save", async (e, r) => {
     if (!fromApp(e) || !r) return { saved: false };
     const name = String(r.name || "Mneme.txt").replace(/[\\/:*?"<>|]+/g, " ").slice(0, 120);

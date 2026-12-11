@@ -1,7 +1,7 @@
 // Mneme 화면 — 메모장, 목록, 설정. 엔진(계산·날짜·단어·AI·저장)을 화면에 잇는다.
 import { analyzeMemo, applyToLine, selectionStats } from "./calc.js";
 import { findDates, dateLabel, dateTag, dateGhost, eventTitle, googleCalendarUrl } from "./dates.js";
-import { detectLine, parseAiLine, aiCompletion, AI_PRESETS, slashMatches, tagsOf, todoCount, continueList } from "./smart.js";
+import { detectLine, parseAiLine, aiCompletion, aiHelpText, AI_PRESETS, slashMatches, tagsOf, todoCount, continueList } from "./smart.js";
 import { buildVocab, suggest, currentWord } from "./words.js";
 import {
   PROVIDERS, PIDS, shortLabel, fetchModels, complete, parseJsonLoose, transcribe,
@@ -9,6 +9,7 @@ import {
 } from "./ai.js";
 import { memos, audio, kv } from "./store.js";
 import { native } from "./native.js";
+import { readShared, plainBody, readablePage, actionOf, actionsFor, defaultAction, buildSharePrompt, tidyShare, shareMemoBody } from "./share.js";
 
 const $ = (s) => document.querySelector(s);
 const pad = (n) => String(n).padStart(2, "0");
@@ -329,6 +330,7 @@ function runAct(i, act) {
   else if (act.type === "insert") replaceRange(ls + act.at, ls + act.at, act.text);
   else if (act.type === "replace") replaceRange(ls + act.from, ls + act.to, act.text);
   else if (act.type === "open") openUrl(act.url);
+  else if (act.type === "import") openShare({ url: act.url }, { from: "link" });
   else if (act.type === "copy") copyText(act.text);
   else if (act.type === "memo") openLinked(act.title);
   else if (act.type === "reroll") { for (const k of [...rolls.keys()]) if (k.startsWith(act.key + "#")) rolls.delete(k); analyze(); }
@@ -477,7 +479,7 @@ ta.addEventListener("input", (e) => {
   const ps = v.lastIndexOf("\n", c - 2) + 1;
   const line = v.slice(ps, c - 1), ai = parseAiLine(line), done = aiCompletion(line);
   if (done) { e.stopImmediatePropagation(); replaceRange(ps, c, `@${done.key} `); return; }
-  if (!ai || !ai.text || !aiReady()) return;
+  if (!ai || !ai.text || (!aiReady() && !(ai.preset && ai.preset.mode === "local"))) return;
   e.stopImmediatePropagation();
   replaceRange(c - 1, c, "");
   sendAsk(lineAt(ps));
@@ -552,17 +554,37 @@ async function saveMemo(m) {
 }
 function rebuildVocab() { baseVocab = buildVocab(all.filter((m) => !cur || m.id !== cur.id)); }
 
-// ---- 폴더에 .md로 함께 저장 (되는 브라우저에서만)
-let folder = null, fileQueue = Promise.resolve();
-const canFolder = typeof window.showDirectoryPicker === "function";
-const queueFile = (fn) => { if (folder) fileQueue = fileQueue.then(fn).catch(() => {}); };
+// ---- 고른 폴더에 .md로 함께 저장
+// 안드로이드 앱·컴퓨터 앱: 앱이 폴더 권한을 계속 쥐고 저장한다 (native.folder)
+// 웹: 폴더를 고를 수 있는 브라우저(크롬·엣지 컴퓨터판)에서만. 브라우저를 다시 열면 권한을 한 번 더 허용해야 할 수 있다
+const nativeFolder = native.has("folder");
+const canFolder = nativeFolder || typeof window.showDirectoryPicker === "function";
+let folder = null, fileQueue = Promise.resolve(), folderErr = "";
+const queueFile = (fn) => {
+  if (!folder) return;
+  fileQueue = fileQueue.then(fn).then(() => { if (folderErr) { folderErr = ""; renderFolder(); } }).catch((e) => {
+    const msg = (e && e.message) || "폴더에 저장하지 못했어요";
+    if (msg !== folderErr) { folderErr = msg; toast(msg); renderFolder(); }
+  });
+};
 async function folderOk(ask) {
   if (!folder) return false;
+  if (nativeFolder) return folder.ok !== false;
   try {
     const opts = { mode: "readwrite" };
     if ((await folder.queryPermission(opts)) === "granted") return true;
     return ask ? (await folder.requestPermission(opts)) === "granted" : false;
   } catch { return false; }
+}
+async function putFile(name, text) {
+  if (nativeFolder) return native.folder.write(name, text);
+  const fh = await folder.getFileHandle(name, { create: true });
+  const w = await fh.createWritable();
+  await w.write(new Blob([text], { type: "text/markdown" }));
+  await w.close();
+}
+async function dropFile(name) {
+  try { if (nativeFolder) await native.folder.remove(name); else await folder.removeEntry(name); } catch { /* 이미 없음 */ }
 }
 function mdOf(m) {
   const body = m.body.endsWith("\n") ? m.body : m.body + "\n";
@@ -574,16 +596,13 @@ function fileNameOf(m) { const p = stamp(new Date(m.createdAt)); return `${p.y}-
 async function writeFile(m) {
   if (!(await folderOk(false))) return;
   const name = fileNameOf(m);
-  const fh = await folder.getFileHandle(name, { create: true });
-  const w = await fh.createWritable();
-  await w.write(new Blob([mdOf(m)], { type: "text/markdown" }));
-  await w.close();
-  if (m.file && m.file !== name) { try { await folder.removeEntry(m.file); } catch { /* 이미 없음 */ } }
+  await putFile(name, mdOf(m));
+  if (m.file && m.file !== name) await dropFile(m.file);
   if (m.file !== name) { m.file = name; await memos.put(m); }
 }
 async function removeFile(m) {
   if (!m.file || !(await folderOk(false))) return;
-  try { await folder.removeEntry(m.file); } catch { /* 이미 없음 */ }
+  await dropFile(m.file);
 }
 function download(name, text, type) {
   if (native.has("files")) {
@@ -865,6 +884,7 @@ function closeSheet() {
   $("#sheet-back").hidden = true;
   sheetOpen = null;
   if (was === "ai-sheet" && aiCtl) aiCtl.abort();
+  if (was === "share-sheet" && shareCtl) shareCtl.abort();
   if (was === "more-sheet") cleanupAudio();
 }
 $("#sheet-back").addEventListener("click", closeSheet);
@@ -947,11 +967,23 @@ function nativeAction(a) {
     if (m) openMemo(m); else toast("그 메모를 찾지 못했어요. 지워졌을 수 있어요.");
     return;
   }
+  if (a.type === "share") { takeShared({ text: a.text }, a.from === "select" ? "select" : "share"); return; }
   flushSave();
   if (cur.body.trim() || cur.audioIds.length) showMemo(blankMemo());
   selectTab("memo");
-  if (a.type === "share") { setText(`${String(a.text || "").trim()}\n`); toast("공유받은 내용으로 새 메모를 만들었어요"); focusEditor(); return; }
   if (a.type === "voice") { if (!isListening()) startListening(); return; }
+  focusEditor();
+}
+// 다른 앱에서 받은 글·링크: AI 키가 있으면 [가져와서 AI로] 창을, 없으면 예전처럼 바로 새 메모를
+function takeShared(got, from) {
+  const body = plainBody(readShared(got));
+  if (!body) return;
+  if (aiReady()) { selectTab("memo"); openShare(got, { from }); return; }
+  flushSave();
+  if (cur.body.trim() || cur.audioIds.length) showMemo(blankMemo());
+  selectTab("memo");
+  setText(`${body}\n`);
+  toast("공유받은 내용으로 새 메모를 만들었어요. AI 키를 넣으면 요약·정리도 돼요.", { label: "설정", run: goSettings });
   focusEditor();
 }
 // 메모 칸에 커서를 두고, 앱에서는 키보드까지 올린다
@@ -1160,6 +1192,8 @@ function sendAsk(i) {
   const line = lines[i] || "";
   const ai = parseAiLine(line);
   if (!ai || !ai.text) return;
+  // '@도움'처럼 AI 없이 되는 명령: 그 자리에 바로 적는다
+  if (ai.preset && ai.preset.mode === "local") { const ls = lineStart(i); replaceRange(ls, ls + line.length, aiHelpText()); return; }
   const pick = pickAsk();
   if (!pick) { toast("AI 회사 키를 넣으면 @로 시킬 수 있어요", { label: "설정", run: goSettings }); return; }
   if (pend) acceptPend();
@@ -1390,6 +1424,203 @@ $("#ai-new").addEventListener("click", () => {
   closeSheet();
   showMemo(m, { caretEnd: false });
   toast("정리한 글을 새 메모로 저장했어요", from && isSaved(from) ? { label: "원래 메모", run: () => showMemo(from) } : null);
+});
+
+// ======================= 가져와서 AI로 (다른 앱의 공유·글자 선택 메뉴, 붙여 넣기)
+// 받은 글·링크 → (웹 페이지면 본문을 읽어 와서) 요약·정리·번역 등 → 메모로 저장하거나 복사해 다른 곳에 쓴다
+let shareCtl = null, shareAct = null, shareSrc = readShared({}), shareFrom = null, shareTimer = 0;
+const pages = new Map(); // 주소 → Promise<{ title, description, text } | null>
+async function readClip() {
+  if (native.has("clipboard")) return native.readClipboard();
+  if (navigator.clipboard && navigator.clipboard.readText) return navigator.clipboard.readText();
+  throw new Error("no clipboard");
+}
+// 웹 페이지 본문 받아 오기: 앱은 직접, 웹은 사이트가 허락할 때만(CORS) 된다
+function loadPage(url) {
+  if (!pages.has(url)) {
+    const job = (async () => {
+      let html;
+      if (native.has("fetch")) html = (await native.fetchPage(url)).html;
+      else {
+        let r;
+        try { r = await fetch(url, { mode: "cors", credentials: "omit", signal: AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined }); }
+        catch { throw new Error("웹에서는 이 사이트 본문을 못 읽어요. Mneme 앱에서는 돼요"); }
+        if (!r.ok) throw new Error(`페이지를 열지 못했어요 (${r.status})`);
+        html = await r.text();
+      }
+      const pg = readablePage(html);
+      return pg.text.length >= 80 || pg.title ? pg : null;
+    })();
+    pages.set(url, job);
+  }
+  return pages.get(url);
+}
+function renderShareSrc() {
+  const s = shareSrc, box = $("#share-src");
+  const n = $("#share-text").value.trim().length;
+  $("#share-count").textContent = n ? `${n.toLocaleString()}자` : "";
+  if (s.kind === "empty") { box.textContent = shareFrom === "select" ? "고른 글이 없어요." : "글이나 링크를 넣으면 할 일을 고를 수 있어요."; return; }
+  if (s.url) {
+    let host = s.url;
+    try { host = new URL(s.url).hostname.replace(/^www\./, ""); } catch { /* 그대로 */ }
+    box.textContent = `링크 · ${s.title || host}`;
+    const job = pages.get(s.url);
+    const tag = el("span", "", "");
+    box.append(" ", tag);
+    if (!job) return;
+    tag.textContent = "(페이지 읽는 중…)";
+    job.then((pg) => { if (shareSrc.url === s.url) tag.textContent = pg ? `(본문 ${pg.text.length.toLocaleString()}자 읽음)` : "(본문을 못 찾았어요. 제목과 주소로만 해요)"; })
+      .catch((e) => { if (shareSrc.url === s.url) tag.textContent = `(${(e && e.message) || "페이지를 못 읽었어요"}. 제목과 주소로만 해요)`; });
+    return;
+  }
+  box.textContent = s.kind === "word" ? `낱말 · ${s.text || s.title}` : shareFrom === "select" ? "고른 글" : "받은 글";
+}
+function renderShareActs() {
+  const box = $("#share-acts");
+  box.replaceChildren();
+  const list = shareSrc.kind === "empty" ? [] : actionsFor(shareSrc.kind);
+  if (!list.some((a) => a.key === shareAct)) shareAct = list.length ? defaultAction(shareSrc.kind) : null;
+  for (const a of list) {
+    const b = el("button", "chip", a.label);
+    b.type = "button";
+    b.setAttribute("aria-pressed", String(a.key === shareAct));
+    b.addEventListener("click", () => { shareAct = a.key; renderShareActs(); if (!$("#share-arg").hidden) $("#share-arg").focus(); });
+    box.append(b);
+  }
+  const act = actionOf(shareAct);
+  const arg = $("#share-arg");
+  arg.hidden = !act || !act.hint;
+  arg.placeholder = (act && act.hint) || "";
+  renderShareUsing();
+}
+function renderShareUsing() {
+  const act = actionOf(shareAct), pick = pickAsk(), box = $("#share-using");
+  box.replaceChildren();
+  const run = $("#share-run");
+  run.textContent = act ? act.run : "하기";
+  if (act && act.ai !== false) {
+    const change = el("button", "link", pick ? "바꾸기" : "설정에서 키 넣기");
+    change.type = "button";
+    change.addEventListener("click", goSettings);
+    if (!pick) box.append("AI 회사 키가 아직 없어요. [그대로 메모]는 키 없이 돼요. ", change);
+    else box.append(`@ 질문과 같은 모델: ${shortLabel(pick.provider)} · ${pick.model} `, change);
+  }
+  run.disabled = !act || Boolean(shareCtl) || (act.ai !== false && !pick) || (act.needArg && !$("#share-arg").value.trim());
+}
+function setShareResult(text) {
+  const out = $("#share-result");
+  out.hidden = text == null;
+  out.value = text || "";
+  const act = actionOf(shareAct);
+  const has = Boolean(text && text.trim());
+  $("#share-done").hidden = !has;
+  $("#share-keep-wrap").hidden = !has || !(shareSrc.text || shareSrc.title);
+  $("#share-send").hidden = !has || (!navigator.share && !native.has("share"));
+  // 복사해서 쓸 결과(번역·다듬기·답장)는 [복사]가, 나머지는 [메모로 저장]이 먼저
+  const copyFirst = Boolean(act && act.out === "copy");
+  $("#share-copy").classList.toggle("primary", copyFirst);
+  $("#share-save").classList.toggle("primary", !copyFirst);
+}
+function readShareBox() {
+  shareSrc = readShared({ text: $("#share-text").value });
+  if (shareSrc.url) loadPage(shareSrc.url).catch(() => {});
+  renderShareSrc();
+  renderShareActs();
+}
+// 가져오기 창 열기. got: { title, text, url } (비어 있으면 클립보드에서 붙여 넣기를 해 본다)
+async function openShare(got = {}, { from = "share" } = {}) {
+  if (shareCtl) shareCtl.abort();
+  shareFrom = from;
+  shareAct = null;
+  pages.clear(); // 못 읽었던 페이지는 다시 열 때 한 번 더 해 본다
+  $("#share-arg").value = "";
+  setShareResult(null);
+  say($("#share-msg"), "");
+  $("#share-text").value = plainBody(readShared(got));
+  openSheet("share-sheet");
+  readShareBox();
+  warmAi();
+  if (!$("#share-text").value.trim() && from === "paste") {
+    try {
+      const t = (await readClip()).trim();
+      if (t && !$("#share-text").value.trim()) { $("#share-text").value = t; readShareBox(); }
+    } catch { /* 권한이 없으면 칸에 직접 붙여 넣으면 된다 */ }
+  }
+  if (!$("#share-text").value.trim()) $("#share-text").focus();
+}
+$("#btn-import").addEventListener("click", () => openShare({}, { from: "paste" }));
+$("#share-text").addEventListener("input", () => { clearTimeout(shareTimer); shareTimer = setTimeout(readShareBox, 250); });
+$("#share-arg").addEventListener("input", renderShareUsing);
+$("#share-arg").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing && !$("#share-run").disabled) { e.preventDefault(); $("#share-run").click(); } });
+$("#share-paste").addEventListener("click", async () => {
+  try {
+    const t = (await readClip()).trim();
+    if (!t) { say($("#share-msg"), "클립보드가 비어 있어요."); return; }
+    const box = $("#share-text");
+    box.value = box.value.trim() ? `${box.value.trim()}\n${t}` : t;
+    readShareBox();
+  } catch { say($("#share-msg"), "클립보드를 읽지 못했어요. 칸을 길게 눌러 붙여 넣어 주세요.", "err"); $("#share-text").focus(); }
+});
+function saveShareMemo(body, toastText) {
+  flushSave();
+  const m = blankMemo();
+  m.body = body;
+  saveMemo(m).catch(() => toast("저장하지 못했어요"));
+  closeSheet();
+  showMemo(m, { caretEnd: false });
+  selectTab("memo");
+  toast(toastText);
+}
+$("#share-run").addEventListener("click", async () => {
+  clearTimeout(shareTimer);
+  readShareBox();
+  const act = actionOf(shareAct), src = shareSrc;
+  if (!act || src.kind === "empty") return;
+  if (act.ai === false) { saveShareMemo(plainBody(src) + "\n", "가져온 내용을 새 메모로 저장했어요"); return; }
+  const pick = pickAsk();
+  if (!pick) return;
+  const arg = $("#share-arg").value.trim();
+  const ctl = shareCtl = new AbortController();
+  $("#share-stop").hidden = false;
+  renderShareUsing();
+  setShareResult(null);
+  let page = null;
+  try {
+    if (src.url) {
+      say($("#share-msg"), "웹 페이지를 읽는 중…");
+      try { page = await loadPage(src.url); } catch { page = null; }
+      if (ctl.signal.aborted) throw Object.assign(new Error("멈췄어요"), { code: "cancelled" });
+    }
+    say($("#share-msg"), `${act.label} · ${shortLabel(pick.provider)} 답 받는 중…`);
+    let raf = 0, latest = "";
+    const onText = (t) => { latest = t; if (!raf) raf = requestAnimationFrame(() => { raf = 0; if (shareCtl === ctl) setShareResult(tidyShare(latest)); }); };
+    const out = await complete(pick.provider, cfg(pick.provider), pick.model, buildSharePrompt(act.key, src, page, arg, new Date()), ctl.signal, { json: false, onText, fast: pick.fast });
+    if (raf) cancelAnimationFrame(raf);
+    const text = tidyShare(out);
+    if (!text) throw new Error("AI 답이 비어 있어요. 다시 해 보세요.");
+    setShareResult(text);
+    say($("#share-msg"), act.out === "copy" ? "됐어요. 고칠 데가 있으면 고친 뒤 복사하세요." : "됐어요. 고칠 데가 있으면 고친 뒤 메모로 저장하세요.", "ok");
+  } catch (e) {
+    const cancelled = ctl.signal.aborted || (e && e.code === "cancelled");
+    say($("#share-msg"), cancelled ? "멈췄어요." : (e && e.message) || "AI 답을 받지 못했어요.", cancelled ? "" : "err");
+    if (cancelled && $("#share-result").value.trim()) setShareResult($("#share-result").value);
+  } finally {
+    if (shareCtl === ctl) shareCtl = null;
+    $("#share-stop").hidden = true;
+    renderShareUsing();
+  }
+});
+$("#share-stop").addEventListener("click", () => { if (shareCtl) shareCtl.abort(); });
+$("#share-close").addEventListener("click", closeSheet);
+$("#share-copy").addEventListener("click", () => copyText($("#share-result").value.trim(), "복사했어요. 다른 앱에 붙여 넣으면 돼요.", "복사하지 못했어요. 글을 길게 눌러 복사해 주세요."));
+$("#share-send").addEventListener("click", async () => {
+  const text = $("#share-result").value.trim();
+  if (native.has("share")) { native.share("", text).catch((e) => toast((e && e.message) || "보내지 못했어요")); return; }
+  try { await navigator.share({ text }); } catch { /* 취소 */ }
+});
+$("#share-save").addEventListener("click", () => {
+  const body = shareMemoBody($("#share-result").value, shareSrc, { withSource: true, withOriginal: $("#share-keep").checked });
+  saveShareMemo(body, "AI가 손본 글을 새 메모로 저장했어요");
 });
 
 // ======================= 더 보기 (이 메모)
@@ -1650,25 +1881,50 @@ function renderWords() {
 async function renderFolder() {
   $("#folder-wrap").hidden = !canFolder;
   if (!canFolder) return;
-  const st = $("#folder-state"), btn = $("#pick-folder");
+  const st = $("#folder-state"), btn = $("#pick-folder"), off = $("#clear-folder");
+  off.hidden = !folder;
   if (!folder) { st.textContent = "연결한 폴더 없음"; btn.textContent = "폴더 연결"; return; }
   const ok = await folderOk(false);
-  st.textContent = ok ? `연결됨: ${folder.name}` : `연결됨: ${folder.name} (권한 다시 허용 필요)`;
-  btn.textContent = ok ? "다른 폴더" : "권한 허용";
+  st.textContent = !ok ? `연결됨: ${folder.name} (${nativeFolder ? "폴더를 다시 골라 주세요" : "권한 다시 허용 필요"})`
+    : folderErr ? `연결됨: ${folder.name} (마지막 저장 실패: ${folderErr})` : `연결됨: ${folder.name} · 메모가 바뀌면 자동 저장`;
+  btn.textContent = ok || nativeFolder ? "다른 폴더" : "권한 허용";
+}
+// 폴더를 새로 고르거나 다시 허용하면, 있는 메모를 모두 한 번 써 둔다
+function writeAll(fresh) {
+  for (const m of all) { if (fresh) delete m.file; queueFile(() => writeFile(m)); }
 }
 $("#pick-folder").addEventListener("click", async () => {
-  if (folder && !(await folderOk(false))) {
-    if (await folderOk(true)) { toast("폴더에 다시 저장할 수 있어요"); renderFolder(); for (const m of all) queueFile(() => writeFile(m)); }
+  if (!nativeFolder && folder && !(await folderOk(false))) {
+    if (await folderOk(true)) { toast("폴더에 다시 저장할 수 있어요"); renderFolder(); writeAll(false); }
     return;
   }
   try {
-    const h = await window.showDirectoryPicker({ mode: "readwrite", id: "quickmemo" });
+    let h;
+    if (nativeFolder) {
+      await flushSave();
+      h = await native.folder.pick();
+      if (!h) return;
+    } else {
+      h = await window.showDirectoryPicker({ mode: "readwrite", id: "quickmemo" });
+      await kv.set("folder", h);
+    }
     folder = h;
-    await kv.set("folder", h);
-    for (const m of all) { delete m.file; queueFile(() => writeFile(m)); }
-    toast("폴더를 연결했어요. 메모를 .md로 저장해 둘게요");
+    folderErr = "";
+    writeAll(true);
+    toast(`'${h.name}' 폴더를 연결했어요. 메모 ${all.length}개를 .md로 저장하고, 앞으로 바뀔 때마다 자동 저장해요`);
     renderFolder();
-  } catch { /* 고르지 않음 */ }
+  } catch (e) {
+    if (nativeFolder && e && e.message) toast(e.message); // 웹에서 고르기를 취소한 것은 알리지 않는다
+  }
+});
+$("#clear-folder").addEventListener("click", async () => {
+  if (!folder || !window.confirm(`'${folder.name}' 폴더 연결을 끊을까요?\n폴더에 있는 파일은 그대로 두고, 앞으로는 저장하지 않아요.`)) return;
+  try { if (nativeFolder) await native.folder.clear(); else await kv.del("folder"); } catch { /* 이미 없음 */ }
+  folder = null;
+  folderErr = "";
+  for (const m of all) if (m.file) { delete m.file; memos.put(m).catch(() => {}); }
+  toast("폴더 연결을 끊었어요");
+  renderFolder();
 });
 $("#backup").addEventListener("click", async () => {
   await flushSave();
@@ -1720,7 +1976,8 @@ async function init() {
   for (const m of all) if (!m.audioIds) m.audioIds = [];
   showMemo(blankMemo());
   if (wide) selectTab("memo"); // 넓은 화면: 목록을 옆에 펼친다
-  if (canFolder) { try { folder = (await kv.get("folder")) || null; } catch { folder = null; } }
+  if (nativeFolder) { try { folder = await native.folder.info(); } catch { folder = null; } }
+  else if (canFolder) { try { folder = (await kv.get("folder")) || null; } catch { folder = null; } }
   audio.prune(30).catch(() => {});
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   if (!native.is && "serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
@@ -1728,7 +1985,7 @@ async function init() {
   const q = new URLSearchParams(location.search);
   // 다른 앱에서 [공유 → Mneme]로 보낸 글
   const shared = [q.get("title"), q.get("text"), q.get("url")].filter(Boolean).join("\n").trim();
-  if (shared) { history.replaceState(null, "", location.pathname); setText(shared + "\n"); toast("공유받은 내용으로 새 메모를 만들었어요"); }
+  if (shared) { history.replaceState(null, "", location.pathname); takeShared({ title: q.get("title") || "", text: q.get("text") || "", url: q.get("url") || "" }, "share"); }
   if (native.desktop) {
     $("#list-hint").textContent = "메모는 이 컴퓨터의 Mneme 앱에만 있어요. 설정 → 저장에서 백업 파일을 만들어 다른 기기로 옮길 수 있어요.";
     $("#stt-browser-label").innerHTML = native.platform === "darwin"

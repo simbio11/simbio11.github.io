@@ -5,13 +5,18 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.UriPermission;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.CalendarContract;
+import android.provider.DocumentsContract;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
@@ -30,7 +35,13 @@ import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import androidx.activity.result.ActivityResult;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.InetAddress;
+import java.net.URL;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -39,6 +50,10 @@ import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
 import java.util.TimeZone;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 웹 화면(js/native.js)이 부르는 Mneme 전용 기능.
@@ -48,8 +63,11 @@ import java.util.TimeZone;
  * - takeAction / "action" 이벤트: 위젯 버튼이나 '공유'로 앱이 열렸을 때 할 일
  * - speechStart / speechStop / "speech" 이벤트: 휴대폰 음성 인식으로 받아쓰기 (멈추기 전까지 계속)
  * - saveFile: 파일로 저장 (어디에 둘지 휴대폰 '파일' 화면에서 고른다)
+ * - pickFolder / folderInfo / folderWrite / folderRemove / folderClear: 고른 폴더에 메모를 .md로 자동 저장
  * - shareText: 다른 앱으로 보내기
- * - copyText: 클립보드에 복사
+ * - copyText / readClipboard: 클립보드에 복사 / 클립보드 글 읽기
+ * - fetchUrl: 공유받은 웹 페이지를 받아 온다 (AI 요약·정리용, http·https만)
+ * - '공유' 와 글자 선택 메뉴(PROCESS_TEXT)로 받은 글은 "share" 할 일로 넘긴다
  * - showKeyboard: 메모 칸에 키보드를 올린다
  * - "back" 이벤트 / exitApp: 뒤로 가기 버튼은 웹 화면이 먼저 처리하고(시트 닫기 등), 더 갈 곳이 없으면 앱을 뒤로 보낸다
  */
@@ -102,6 +120,95 @@ public class QuickMemoPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void readClipboard(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            try {
+                ClipboardManager cm = (ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
+                String text = "";
+                if (cm != null && cm.hasPrimaryClip() && cm.getPrimaryClip() != null && cm.getPrimaryClip().getItemCount() > 0) {
+                    CharSequence t = cm.getPrimaryClip().getItemAt(0).coerceToText(getContext());
+                    if (t != null) text = t.toString();
+                }
+                JSObject r = new JSObject();
+                r.put("text", text);
+                call.resolve(r);
+            } catch (Exception e) {
+                call.reject("클립보드를 읽지 못했어요");
+            }
+        });
+    }
+
+    // ---- 웹 페이지 받아 오기 (화면 밖 스레드에서). 앱 안에서는 브라우저의 CORS 제한이 없어 어느 사이트든 읽을 수 있다
+    private static final int FETCH_MAX = 3 * 1024 * 1024;
+    private static final Pattern META_CHARSET = Pattern.compile("<meta[^>]+charset\\s*=\\s*[\"']?([\\w-]+)", Pattern.CASE_INSENSITIVE);
+
+    @PluginMethod
+    public void fetchUrl(PluginCall call) {
+        String start = call.getString("url", "");
+        new Thread(() -> {
+            HttpURLConnection c = null;
+            try {
+                URL url = new URL(start);
+                int hops = 0;
+                while (true) {
+                    String proto = url.getProtocol();
+                    if (!"http".equals(proto) && !"https".equals(proto)) throw new Exception("http·https 주소만 읽을 수 있어요");
+                    InetAddress ip = InetAddress.getByName(url.getHost());
+                    if (ip.isLoopbackAddress() || ip.isSiteLocalAddress() || ip.isLinkLocalAddress() || ip.isAnyLocalAddress()) {
+                        throw new Exception("이 기기나 집 안 네트워크 주소는 읽지 않아요");
+                    }
+                    c = (HttpURLConnection) url.openConnection();
+                    c.setInstanceFollowRedirects(false);
+                    c.setConnectTimeout(10000);
+                    c.setReadTimeout(15000);
+                    c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 (KHTML, like Gecko) Chrome Mobile Safari/537.36 Mneme");
+                    c.setRequestProperty("Accept", "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5");
+                    c.setRequestProperty("Accept-Language", "ko-KR,ko;q=0.9,en;q=0.7");
+                    int code = c.getResponseCode();
+                    if (code >= 300 && code < 400 && c.getHeaderField("Location") != null && hops < 5) {
+                        url = new URL(url, c.getHeaderField("Location"));
+                        c.disconnect();
+                        hops++;
+                        continue;
+                    }
+                    if (code >= 400) throw new Exception("페이지를 열지 못했어요 (" + code + ")");
+                    break;
+                }
+                String ctype = c.getContentType() == null ? "" : c.getContentType();
+                if (!ctype.isEmpty() && !ctype.startsWith("text/") && !ctype.contains("html") && !ctype.contains("xml")) {
+                    throw new Exception("글로 된 페이지가 아니에요 (" + ctype + ")");
+                }
+                ByteArrayOutputStream buf = new ByteArrayOutputStream();
+                try (InputStream in = c.getInputStream()) {
+                    byte[] b = new byte[16384];
+                    int n;
+                    while ((n = in.read(b)) > 0 && buf.size() < FETCH_MAX) buf.write(b, 0, n);
+                }
+                byte[] bytes = buf.toByteArray();
+                String cs = null;
+                Matcher m = Pattern.compile("charset=([\\w-]+)", Pattern.CASE_INSENSITIVE).matcher(ctype);
+                if (m.find()) cs = m.group(1);
+                if (cs == null) {
+                    String head = new String(bytes, 0, Math.min(bytes.length, 4096), StandardCharsets.ISO_8859_1);
+                    Matcher mm = META_CHARSET.matcher(head);
+                    if (mm.find()) cs = mm.group(1);
+                }
+                Charset charset = StandardCharsets.UTF_8;
+                try { if (cs != null) charset = Charset.forName(cs); } catch (Exception ignore) { /* 모르는 이름이면 UTF-8 */ }
+                JSObject r = new JSObject();
+                r.put("url", url.toString());
+                r.put("html", new String(bytes, charset));
+                call.resolve(r);
+            } catch (Exception e) {
+                String msg = e.getMessage();
+                call.reject(msg != null && !msg.isEmpty() && !msg.contains("://") ? msg : "페이지를 받아 오지 못했어요");
+            } finally {
+                if (c != null) c.disconnect();
+            }
+        }).start();
+    }
+
+    @PluginMethod
     public void showKeyboard(PluginCall call) {
         getActivity().runOnUiThread(() -> {
             WebView wv = getBridge().getWebView();
@@ -134,6 +241,15 @@ public class QuickMemoPlugin extends Plugin {
             a.put("type", act);
             String id = intent.getStringExtra(EXTRA_ID);
             if (id != null) a.put("id", id);
+        } else if (Intent.ACTION_PROCESS_TEXT.equals(intent.getAction())) {
+            // 다른 앱에서 글자를 고른 뒤 메뉴의 [Mneme AI]
+            CharSequence text = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT);
+            if (text != null && !text.toString().trim().isEmpty()) {
+                a = new JSObject();
+                a.put("type", "share");
+                a.put("text", text.toString().trim());
+                a.put("from", "select");
+            }
         } else if (Intent.ACTION_SEND.equals(intent.getAction())) {
             String type = intent.getType();
             if (type != null && type.startsWith("text/")) {
@@ -308,6 +424,186 @@ public class QuickMemoPlugin extends Plugin {
         } else {
             call.reject("파일을 저장하지 못했어요");
         }
+    }
+
+    // ============ 고른 폴더에 자동 저장 (휴대폰 '파일' 화면에서 폴더를 한 번 고르면 권한을 계속 쥔다)
+    private static final String FOLDER_PREFS = "mneme_folder";
+    private static final String FOLDER_KEY = "tree";
+    private final ExecutorService folderIo = Executors.newSingleThreadExecutor();
+
+    private SharedPreferences folderPrefs() {
+        return getContext().getSharedPreferences(FOLDER_PREFS, Context.MODE_PRIVATE);
+    }
+
+    private Uri folderTree() {
+        String s = folderPrefs().getString(FOLDER_KEY, null);
+        return s == null ? null : Uri.parse(s);
+    }
+
+    private boolean folderAllowed(Uri tree) {
+        if (tree == null) return false;
+        for (UriPermission p : getContext().getContentResolver().getPersistedUriPermissions()) {
+            if (p.getUri().equals(tree) && p.isWritePermission()) return true;
+        }
+        return false;
+    }
+
+    private String folderName(Uri tree) {
+        try {
+            Uri doc = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+            try (Cursor c = getContext().getContentResolver().query(doc, new String[] { DocumentsContract.Document.COLUMN_DISPLAY_NAME }, null, null, null)) {
+                if (c != null && c.moveToFirst() && c.getString(0) != null) return c.getString(0);
+            }
+        } catch (Exception e) {
+            // 이름을 못 읽어도 저장은 된다
+        }
+        String last = tree.getLastPathSegment();
+        return last == null ? "폴더" : last.replaceFirst("^.*[:/]", "");
+    }
+
+    private JSObject folderState(Uri tree) {
+        if (tree == null) return null;
+        JSObject r = new JSObject();
+        r.put("name", folderName(tree));
+        r.put("ok", folderAllowed(tree));
+        return r;
+    }
+
+    // 폴더 안의 파일 이름 하나만: 경로 기호·숨김 파일·.md가 아닌 이름은 받지 않는다
+    static String safeName(String name) {
+        if (name == null || name.isEmpty() || name.length() > 200) return null;
+        if (!name.matches("(?s)[^\\\\/:*?\"<>|\\x00-\\x1f]+")) return null;
+        if (name.startsWith(".") || !name.toLowerCase(Locale.ROOT).endsWith(".md") || !name.trim().equals(name)) return null;
+        return name;
+    }
+
+    private Uri findChild(Uri tree, String name) {
+        ContentResolver cr = getContext().getContentResolver();
+        Uri kids = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+        String[] cols = { DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME };
+        try (Cursor c = cr.query(kids, cols, null, null, null)) {
+            if (c == null) return null;
+            while (c.moveToNext()) {
+                if (name.equals(c.getString(1))) return DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0));
+            }
+        }
+        return null;
+    }
+
+    @PluginMethod
+    public void pickFolder(PluginCall call) {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+        );
+        try {
+            startActivityForResult(call, i, "pickFolderResult");
+        } catch (ActivityNotFoundException e) {
+            call.reject("폴더를 고를 수 있는 앱이 없어요");
+        }
+    }
+
+    @ActivityCallback
+    private void pickFolderResult(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        Intent data = result.getData();
+        if (result.getResultCode() != Activity.RESULT_OK || data == null || data.getData() == null) {
+            call.resolve(new JSObject());
+            return;
+        }
+        Uri tree = data.getData();
+        try {
+            getContext().getContentResolver().takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        } catch (SecurityException e) {
+            call.reject("이 폴더에는 저장할 수 없어요. 다른 폴더를 골라 주세요");
+            return;
+        }
+        Uri old = folderTree();
+        if (old != null && !old.equals(tree)) {
+            try {
+                getContext().getContentResolver().releasePersistableUriPermission(old, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            } catch (Exception e) {
+                // 이미 풀림
+            }
+        }
+        folderPrefs().edit().putString(FOLDER_KEY, tree.toString()).apply();
+        JSObject r = new JSObject();
+        r.put("folder", folderState(tree));
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void folderInfo(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("folder", folderState(folderTree()));
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void folderClear(PluginCall call) {
+        Uri tree = folderTree();
+        if (tree != null) {
+            try {
+                getContext().getContentResolver().releasePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            } catch (Exception e) {
+                // 이미 풀림
+            }
+        }
+        folderPrefs().edit().remove(FOLDER_KEY).apply();
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void folderWrite(PluginCall call) {
+        String name = safeName(call.getString("name"));
+        String text = call.getString("text", "");
+        if (name == null) {
+            call.reject("파일 이름이 올바르지 않아요");
+            return;
+        }
+        folderIo.execute(() -> {
+            Uri tree = folderTree();
+            if (!folderAllowed(tree)) {
+                call.reject("연결한 폴더에 저장할 권한이 없어요. 설정에서 폴더를 다시 골라 주세요");
+                return;
+            }
+            try {
+                Uri doc = findChild(tree, name);
+                if (doc == null) {
+                    Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+                    // text/markdown을 모르는 저장소가 이름 끝에 확장자를 또 붙이지 않게, 종류는 정하지 않는다
+                    doc = DocumentsContract.createDocument(getContext().getContentResolver(), parent, "application/octet-stream", name);
+                }
+                byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+                if (doc != null && (write(doc, "wt", bytes) || write(doc, "w", bytes))) {
+                    JSObject r = new JSObject();
+                    r.put("ok", true);
+                    call.resolve(r);
+                } else {
+                    call.reject("폴더에 저장하지 못했어요");
+                }
+            } catch (Exception e) {
+                call.reject("폴더에 저장하지 못했어요");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void folderRemove(PluginCall call) {
+        String name = safeName(call.getString("name"));
+        if (name == null) {
+            call.reject("파일 이름이 올바르지 않아요");
+            return;
+        }
+        folderIo.execute(() -> {
+            Uri tree = folderTree();
+            try {
+                Uri doc = folderAllowed(tree) ? findChild(tree, name) : null;
+                if (doc != null) DocumentsContract.deleteDocument(getContext().getContentResolver(), doc);
+            } catch (Exception e) {
+                // 이미 없음
+            }
+            call.resolve();
+        });
     }
 
     private boolean write(Uri uri, String mode, byte[] bytes) {
