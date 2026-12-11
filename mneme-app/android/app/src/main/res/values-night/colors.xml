@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="qm_brand">#6B47FF</color> <!-- 흰 아이콘이 올라가는 위젯 동그라미에도 쓰여서 너무 밝지 않게 -->
-    <color name="qm_bg">#0C0A18</color>
-    <color name="qm_surface">#161328</color>
-    <color name="qm_ink">#EEEBFF</color>
-    <color name="qm_muted">#A49FC2</color>
-    <color name="qm_line">#2B2650</color>
-    <color name="qm_soft">#241F48</color>
+    <color name="qm_brand">#2563EB</color> <!-- 흰 아이콘이 올라가는 위젯 동그라미에도 쓰여서 너무 밝지 않게 -->
+    <color name="qm_bg">#111113</color>
+    <color name="qm_surface">#18181B</color>
+    <color name="qm_ink">#EDEDEF</color>
+    <color name="qm_muted">#A1A1AA</color>
+    <color name="qm_line">#2A2A2F</color>
+    <color name="qm_soft">#1B2436</color>
     <color name="qm_on_brand">#FFFFFF</color>
 </resources>

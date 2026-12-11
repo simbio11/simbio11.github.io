@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
-<meta name="theme-color" content="#f5f3fc" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0c0a18" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#fafaf9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111113" media="(prefers-color-scheme: dark)">
 <title>Mneme</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="favicon-64.png" type="image/png" sizes="64x64">
@@ -15,23 +15,23 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600&text=Mneme&display=swap">
 <style>
 /* 한 손 메모장: 위에 도구 줄, 가운데 메모 한 장, 키보드 바로 위에 제안 줄 */
-/* Mneme 테마 "오로라" (2026-12): 기억의 여신 므네메 — 밤하늘의 보랏빛과 청록 오로라.
-   라이트는 라벤더빛 흰 바탕에 선명한 보라, 다크는 깊은 남보라 밤에 밝은 보라·청록.
-   강조는 보라→남색(→청록) 그라데이션. 글자 대비는 WCAG AA(4.5:1) 이상으로 맞췄다.
-   색·그림자·둥글기·움직임은 토큰으로 묶었고, 움직임 줄이기 설정을 켜면 모든 움직임이 멈춘다 */
+/* Mneme 테마 "종이와 먹" (2026-12): 장식 없이 깔끔하게. 흰 종이·옅은 회색 바탕에 먹색 글씨,
+   색은 파랑 하나만(날짜 밑줄·커서·고른 표시·포커스). 주 단추는 먹색. 그라데이션·빛 번짐 없음.
+   글자 대비는 WCAG AA(4.5:1) 이상. 색·그림자·둥글기·움직임은 토큰으로 묶었고,
+   움직임 줄이기 설정을 켜면 모든 움직임이 멈춘다 */
 :root {
   /* 색 */
-  --bg: #f5f3fc; --surface: #ffffff; --raise: #faf9ff; --sub: #f0edfa; --ink: #18142e; --muted: #5d5878; --line: #e3dff2; --line-2: #cdc6e8;
-  --ghost: #8a84a6; --accent: #6b47ff; --accent-2: #5733f0; --accent-3: #4c3de0; --cyan: #0e9fb3; --accent-ink: #ffffff;
-  --soft: #ede8ff; --ring: rgba(107, 71, 255, 0.24); --aip: #d9f5e8;
-  --warn: #b45309; --rec: #d0314f; --rec-ink: #ffffff; --rec-ring: rgba(208, 49, 79, 0.24); --rec-soft: rgba(208, 49, 79, 0.07); --ok: #0f7a55;
-  --tab-on: #ffffff; --glass: rgba(255, 255, 255, 0.78); --scrim: rgba(22, 14, 56, 0.34);
-  --glow-a: rgba(107, 71, 255, 0.16); --glow-b: rgba(14, 159, 179, 0.12);
-  /* 그림자: 보랏빛이 살짝 도는 그림자 */
-  --sh-1: 0 1px 2px rgba(44, 28, 120, 0.07), 0 1px 1px rgba(44, 28, 120, 0.03);
-  --sh-2: 0 8px 22px -8px rgba(44, 28, 120, 0.2), 0 2px 4px rgba(44, 28, 120, 0.05);
-  --sh-3: 0 30px 70px -22px rgba(36, 20, 100, 0.4), 0 10px 24px -10px rgba(36, 20, 100, 0.18);
-  --sh-in: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  --bg: #fafaf9; --surface: #ffffff; --raise: #f7f7f6; --sub: #f4f4f3; --ink: #18181b; --muted: #5c5f66; --line: #e6e6e3; --line-2: #d4d4d0;
+  --ghost: #8e9097; --accent: #2563eb; --accent-2: #1d4ed8; --accent-ink: #ffffff;
+  --primary: #18181b; --primary-2: #2e2e33; --primary-ink: #ffffff;
+  --soft: #eef3fe; --ring: rgba(37, 99, 235, 0.2); --aip: #e4f4e9;
+  --warn: #b45309; --rec: #c2362f; --rec-ink: #ffffff; --rec-ring: rgba(194, 54, 47, 0.22); --rec-soft: rgba(194, 54, 47, 0.06); --ok: #15803d;
+  --tab-on: #ffffff; --glass: rgba(255, 255, 255, 0.9); --scrim: rgba(17, 17, 19, 0.32);
+  /* 그림자: 중립 회색, 얕게 */
+  --sh-1: 0 1px 2px rgba(16, 16, 20, 0.05);
+  --sh-2: 0 6px 16px -6px rgba(16, 16, 20, 0.12), 0 2px 4px rgba(16, 16, 20, 0.04);
+  --sh-3: 0 24px 56px -20px rgba(16, 16, 20, 0.28), 0 8px 20px -10px rgba(16, 16, 20, 0.12);
+  --sh-in: inset 0 1px 0 rgba(255, 255, 255, 0.6);
   /* 둥글기 */
   --r-sm: 9px; --r-md: 12px; --r-lg: 16px; --r-xl: 22px;
   /* 움직임 */
@@ -45,14 +45,14 @@
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0c0a18; --surface: #161328; --raise: #1d1934; --sub: #1e1a37; --ink: #eeebff; --muted: #a49fc2; --line: #2b2650; --line-2: #3e3770;
-    --ghost: #7d78a0; --accent: #9d8bff; --accent-2: #b3a5ff; --accent-3: #7aa2ff; --cyan: #4fd6e6; --accent-ink: #110c2a;
-    --soft: #241f48; --ring: rgba(157, 139, 255, 0.36); --aip: #10332a;
-    --warn: #f5b04f; --rec: #ff7a93; --rec-ink: #2a0710; --rec-ring: rgba(255, 122, 147, 0.3); --rec-soft: rgba(255, 122, 147, 0.1); --ok: #4fd1a0;
-    --tab-on: #2b2554; --glass: rgba(22, 19, 40, 0.78); --scrim: rgba(0, 0, 0, 0.6);
-    --glow-a: rgba(124, 92, 255, 0.26); --glow-b: rgba(40, 200, 220, 0.14);
-    --sh-1: 0 1px 2px rgba(0, 0, 0, 0.4); --sh-2: 0 8px 24px -8px rgba(0, 0, 0, 0.65), 0 2px 4px rgba(0, 0, 0, 0.3);
-    --sh-3: 0 30px 70px -20px rgba(0, 0, 0, 0.8), 0 10px 24px -10px rgba(0, 0, 0, 0.5); --sh-in: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    --bg: #111113; --surface: #18181b; --raise: #1f1f23; --sub: #1f1f23; --ink: #ededef; --muted: #a1a1aa; --line: #2a2a2f; --line-2: #3b3b42;
+    --ghost: #75757e; --accent: #6b9bff; --accent-2: #8ab0ff; --accent-ink: #0b1220;
+    --primary: #ededef; --primary-2: #ffffff; --primary-ink: #18181b;
+    --soft: #1b2436; --ring: rgba(107, 155, 255, 0.3); --aip: #12301e;
+    --warn: #f0a54a; --rec: #f27a6f; --rec-ink: #1f0806; --rec-ring: rgba(242, 122, 111, 0.28); --rec-soft: rgba(242, 122, 111, 0.1); --ok: #4ade80;
+    --tab-on: #2a2a30; --glass: rgba(24, 24, 27, 0.9); --scrim: rgba(0, 0, 0, 0.58);
+    --sh-1: 0 1px 2px rgba(0, 0, 0, 0.4); --sh-2: 0 8px 22px -8px rgba(0, 0, 0, 0.6), 0 2px 4px rgba(0, 0, 0, 0.3);
+    --sh-3: 0 28px 64px -20px rgba(0, 0, 0, 0.75), 0 10px 24px -10px rgba(0, 0, 0, 0.5); --sh-in: inset 0 1px 0 rgba(255, 255, 255, 0.03);
     color-scheme: dark;
   }
 }
@@ -61,11 +61,7 @@
 html, body { margin: 0; }
 body {
   color: var(--ink); font: 15px/1.6 var(--font); -webkit-text-size-adjust: 100%; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
-  background:
-    radial-gradient(900px 480px at 12% -120px, var(--glow-a), transparent 70%) no-repeat,
-    radial-gradient(800px 460px at 92% -60px, var(--glow-b), transparent 70%) no-repeat,
-    var(--bg);
-  background-attachment: fixed;
+  background: var(--bg);
   min-height: 100vh;
 }
 ::selection { background: var(--soft); color: var(--ink); }
@@ -77,21 +73,16 @@ button, a, .chip, summary { -webkit-tap-highlight-color: transparent; touch-acti
   padding-top: calc(14px + env(safe-area-inset-top, 0px));
   padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
 }
-header { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding-bottom: 22px; }
-/* 머리띠의 그리스 뇌문(메안드로스) 무늬 한 줄 */
+header { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding-bottom: 14px; }
+/* 머리띠 아래 가는 선 하나 */
 header::after {
-  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 13px; background: linear-gradient(90deg, var(--accent), var(--accent-3) 55%, var(--cyan)); opacity: 0.5;
-  -webkit-mask: var(--meander) repeat-x left center / 13px 13px; mask: var(--meander) repeat-x left center / 13px 13px;
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--line);
 }
-:root { --meander: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M0 11.25H12M0 .75H12M1.5 11.25V3.25h9v5.5h-6v-3h3' fill='none' stroke='%23000' stroke-width='1.5'/%3E%3C/svg%3E"); }
 h1 { margin: 0; font-size: 1.25rem; font-weight: 600; letter-spacing: -0.01em; }
 h2 { margin: 0; font-family: var(--serif); font-size: 1.04rem; font-weight: 600; letter-spacing: -0.01em; }
 .brand { display: flex; align-items: center; gap: 11px; font-family: "Cinzel", "Trajan Pro", "Cormorant Garamond", Georgia, "Times New Roman", serif; font-weight: 600; font-size: 1.42rem; letter-spacing: 0.08em; line-height: 1; }
-.brand img { width: 36px; height: 36px; border-radius: 9px; box-shadow: var(--sh-2); transition: transform var(--t-3) var(--ease-pop); } /* 아이콘 PNG에 둥근네모 모양과 테두리가 들어 있다 */
-@media (hover: hover) { .brand:hover img { transform: rotate(-6deg) scale(1.04); } }
-@supports ((-webkit-background-clip: text) or (background-clip: text)) {
-  .brand { background: linear-gradient(110deg, var(--ink) 10%, var(--accent) 60%, var(--cyan) 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
-}
+.brand img { width: 36px; height: 36px; border-radius: 9px; box-shadow: var(--sh-1); transition: transform var(--t-3) var(--ease-pop); } /* 아이콘 PNG에 둥근네모 모양과 테두리가 들어 있다 */
+
 
 /* 탭: 오목한 바탕에 고른 칸만 떠 있는 분할 단추 */
 .tabs { display: inline-flex; gap: 2px; background: var(--sub); border: 1px solid var(--line); border-radius: 999px; padding: 3px; box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.04); }
@@ -99,7 +90,7 @@ h2 { margin: 0; font-family: var(--serif); font-size: 1.04rem; font-weight: 600;
   border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 0.88rem; font-weight: 500; padding: 6px 14px; border-radius: 999px; cursor: pointer;
   transition: background-color var(--t-2) var(--ease), color var(--t-2) var(--ease), box-shadow var(--t-2) var(--ease), transform var(--t-1) var(--ease);
 }
-.tabs button[aria-selected="true"] { background: linear-gradient(135deg, var(--accent), var(--accent-3)); color: var(--accent-ink); box-shadow: 0 2px 8px -2px var(--ring); }
+.tabs button[aria-selected="true"] { background: var(--tab-on); color: var(--ink); box-shadow: var(--sh-1), 0 0 0 1px var(--line); }
 @media (hover: hover) { .tabs button:not([aria-selected="true"]):hover { color: var(--ink); } }
 .tabs button:active { transform: scale(0.96); }
 
@@ -115,11 +106,11 @@ h2 { margin: 0; font-family: var(--serif); font-size: 1.04rem; font-weight: 600;
   transition: background-color var(--t-1) var(--ease), border-color var(--t-1) var(--ease), color var(--t-1) var(--ease), box-shadow var(--t-2) var(--ease), transform var(--t-1) var(--ease);
 }
 .btn.small { font-size: 0.82rem; padding: 5px 10px; border-radius: var(--r-sm); }
-.btn.primary { background: linear-gradient(135deg, var(--accent), var(--accent-3)); border-color: transparent; color: var(--accent-ink); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 6px 16px -6px var(--ring), inset 0 1px 0 rgba(255, 255, 255, 0.16); }
+.btn.primary { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); box-shadow: var(--sh-1); }
 .btn.danger { color: var(--rec); border-color: color-mix(in srgb, var(--rec) 55%, var(--line)); }
 @media (hover: hover) {
   .btn:hover:not(:disabled) { background: var(--raise); border-color: var(--line-2); box-shadow: var(--sh-2), var(--sh-in); }
-  .btn.primary:hover:not(:disabled) { background: linear-gradient(135deg, var(--accent-2), var(--accent)); border-color: transparent; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 10px 22px -8px var(--ring), inset 0 1px 0 rgba(255, 255, 255, 0.16); }
+  .btn.primary:hover:not(:disabled) { background: var(--primary-2); border-color: var(--primary-2); box-shadow: var(--sh-2); }
   .btn.danger:hover:not(:disabled) { background: var(--rec-soft); border-color: var(--rec); }
 }
 .btn:active:not(:disabled) { transform: scale(0.97); box-shadow: var(--sh-1); }
@@ -191,7 +182,7 @@ button:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px soli
 .suggest {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 14; display: flex; gap: 6px; overflow-x: auto;
   background: var(--glass); -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5);
-  border-top: 1px solid var(--line); box-shadow: 0 -8px 24px -16px rgba(36, 20, 100, 0.28);
+  border-top: 1px solid var(--line); box-shadow: 0 -6px 20px -16px rgba(16, 16, 20, 0.2);
   padding: 8px max(10px, env(safe-area-inset-right, 0px)) calc(8px + env(safe-area-inset-bottom, 0px)) max(10px, env(safe-area-inset-left, 0px));
   scrollbar-width: none; animation: fade-in var(--t-2) var(--ease) backwards;
 }
@@ -226,7 +217,7 @@ input[type="date"]:focus-visible, input[type="time"]:focus-visible, select:focus
   outline: none; border-color: var(--accent); background: var(--surface); box-shadow: 0 0 0 3px var(--ring);
 }
 input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible, input[type="file"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-#search { padding-left: 36px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a84a6' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: 12px center; background-size: 16px; }
+#search { padding-left: 36px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238e9097' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: 12px center; background-size: 16px; }
 input.mono { font-family: var(--mono); font-size: 0.86rem; }
 .try { display: grid; gap: 6px; justify-items: start; animation: rise-in var(--t-3) var(--ease) backwards; }
 
@@ -247,7 +238,7 @@ input.mono { font-family: var(--mono); font-size: 0.86rem; }
 @media (hover: hover) { .card .acts { opacity: 0.55; } .card:hover .acts, .card:focus-within .acts { opacity: 1; } }
 .card .acts .btn { box-shadow: none; }
 .card[aria-current="true"] { border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); background: var(--soft); }
-.card[aria-current="true"]::before { content: ""; position: absolute; left: -1px; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: linear-gradient(180deg, var(--accent), var(--cyan)); }
+.card[aria-current="true"]::before { content: ""; position: absolute; left: -1px; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); }
 .pin-on { color: var(--accent); border-color: var(--accent); }
 .empty { color: var(--muted); font-size: 0.92rem; padding: 22px 12px; text-align: center; border: 1px dashed var(--line-2); border-radius: var(--r-md); }
 

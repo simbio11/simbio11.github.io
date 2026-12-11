@@ -63,7 +63,7 @@ function createWindow() {
   const opts = {
     width: st.width || 1120, height: st.height || 780, minWidth: 380, minHeight: 480,
     show: false, title: NAME, autoHideMenuBar: true,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? "#0c0a18" : "#f5f3fc",
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#111113" : "#fafaf9",
     icon: path.join(WEB, "icon-512.png"),
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
   };
