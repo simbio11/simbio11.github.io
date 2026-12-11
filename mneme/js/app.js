@@ -5,13 +5,14 @@ import { detectLine, parseAiLine, aiCompletion, aiHelpText, AI_PRESETS, slashMat
 import { buildVocab, suggest, currentWord } from "./words.js";
 import {
   PROVIDERS, PIDS, shortLabel, fetchModels, complete, parseJsonLoose, transcribe,
-  TEMPLATES, stamp, toFrontmatter, safeTitle, coerce, organizedNote, buildPrompt, buildAskPrompt, readAnswer, readPartial, fastModelOf,
+  TEMPLATES, stamp, toFrontmatter, safeTitle, coerce, organizedNote, buildPrompt, buildAskPrompt, readAnswer, readPartial, fastModelOf, completeWeb, webCapable,
 } from "./ai.js";
 import { memos, audio, kv } from "./store.js";
 import { native } from "./native.js";
 import {
-  searchMemos, relatedMemos, makeIndex, needsTidy, hashOf, buildTidyPrompt, readTidy, eventDate, buildRecallPrompt, readRecall,
+  searchMemos, relatedMemos, makeIndex, needsTidy, tidyHash, buildTidyPrompt, readTidy, eventDate, buildRecallPrompt, readRecall,
   periodOf, memosIn, openTodos, upcomingEvents, buildReviewPrompt, reviewMemoBody, reviewNudge,
+  pendingQuestions, needsAnswer, buildAnswerPrompt, readAnswers, answerBlock, insertAnswers,
 } from "./brain.js";
 import { readShared, plainBody, readablePage, actionOf, actionsFor, defaultAction, buildSharePrompt, tidyShare, shareMemoBody } from "./share.js";
 
@@ -31,7 +32,8 @@ const blank = () => ({
   weekStart: 1, pmGuess: true, hidden: [],
   askSpeed: "fast", // @명령: fast = 가벼운 모델·생각 줄이기, smart = 고른 모델 그대로
   // 똑똑한 AI: 자동 정리, 비슷한 메모, 돌아보기 권하기. since = 자동 정리를 켠 때(그 전에 고친 메모는 따로 눌러야 정리)
-  smart: { tidy: true, related: true, review: true, since: 0 },
+  // answer: ?로 끝나는 줄에 답 달기(answerSince 뒤에 고친 메모만), web: 메모 밖 정보는 웹 검색, keyHint: 키가 없을 때 메모 아래에 알리기
+  smart: { tidy: true, related: true, review: true, since: 0, answer: true, web: true, answerSince: 0, keyHint: true },
 });
 function loadSettings() {
   try {
@@ -42,7 +44,11 @@ function loadSettings() {
   } catch { return blank(); }
 }
 let S = loadSettings();
-if (!S.smart.since) { S.smart.since = Date.now(); try { localStorage.setItem(LS, JSON.stringify(S)); } catch { /* 다음에 */ } }
+if (!S.smart.since || !S.smart.answerSince) {
+  if (!S.smart.since) S.smart.since = Date.now();
+  if (!S.smart.answerSince) S.smart.answerSince = Date.now();
+  try { localStorage.setItem(LS, JSON.stringify(S)); } catch { /* 다음에 */ }
+}
 function saveSettings() { try { localStorage.setItem(LS, JSON.stringify(S)); } catch { toast("설정을 저장하지 못했어요 (브라우저 저장 공간이 막힘)"); } }
 const keyOf = (pid) => (S.keys[pid] || "").trim();
 const baseOf = (pid) => (PROVIDERS[pid].custom ? (S.bases[pid] || "").trim().replace(/\/+$/, "") : PROVIDERS[pid].base);
@@ -559,7 +565,7 @@ function flushSave() {
   dirty = false;
   return saveMemo(cur)
     .catch(() => say($("#memo-msg"), "저장하지 못했어요. 브라우저 저장 공간을 확인해 주세요.", "err"))
-    .then(() => { renderMeta(); refreshSide(); queueTidy(); });
+    .then(() => { renderMeta(); refreshSide(); queueAnswer(); queueTidy(); renderAuto(); });
 }
 // 넓은 화면에서 옆에 늘 보이는 목록을 새로 그린다
 function refreshSide() { if (wide && !$("#view-list").hidden) renderList(); }
@@ -658,6 +664,7 @@ function showMemo(m, { caretEnd = true } = {}) {
   refreshSide();
   renderAuto();
   renderRelated();
+  queueAnswer(3000);
   queueTidy(3000);
 }
 function openMemo(m) {
@@ -2052,7 +2059,7 @@ async function tidyOne(m, pick) {
       return false;
     }
     if (code === "network" || code === "cancelled") return false;
-    m.auto = { ...(m.auto || {}), h: hashOf(body), at: Date.now() }; // 형식이 어긋난 답: 같은 글로 다시 묻지 않는다
+    m.auto = { ...(m.auto || {}), h: tidyHash(body), at: Date.now() }; // 형식이 어긋난 답: 같은 글로 다시 묻지 않는다
   } finally {
     tidying = null;
     if (m === cur) renderAuto();
@@ -2089,12 +2096,113 @@ async function finishVoice(m) {
   if (ok && m.auto && m.auto.title) toast(`정리했어요: ${autoNote(m)}`, m === cur ? { label: "보기", run: openAuto } : null);
 }
 
+// ---- ?로 끝나는 질문에 답 달기: 저장하고 잠시 뒤, 쓰는 중이 아닐 때 그 줄 아래에 '> 답'
+// 토큰 아끼기: 메모 하나의 질문을 한 번에(세 개까지), 가벼운 모델로. 같은 질문은 한 번만(m.asked)
+let ansTimer = 0, answering = null, ansStop = "";
+const userTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch { return ""; } };
+function queueAnswer(ms = 4000) {
+  if (!S.smart.answer || ansStop) return;
+  clearTimeout(ansTimer);
+  ansTimer = setTimeout(runAnswer, ms);
+}
+const wantsAnswer = (m) => Boolean(S.smart.answer) && needsAnswer(m, S.smart.answerSince);
+// 답은 쓰는 자리를 건드리지 않고 들어가서, 자동 정리보다 짧게(4초) 손을 떼면 단다
+const holdAnswer = (m) => (m === cur && (dirty || Date.now() - lastEdit < 4000 || Boolean(asking) || isListening())) || Boolean(pend && pend.memo === m);
+async function runAnswer() {
+  if (answering || !S.smart.answer || ansStop || navigator.onLine === false) return;
+  const pick = pickLight();
+  if (!pick) { renderAuto(); return; } // 키가 없으면 메모 아래에 알린다
+  const m = all.filter((x) => wantsAnswer(x) && !holdAnswer(x)).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+  if (!m) { if (cur && wantsAnswer(cur)) queueAnswer(3000); return; } // 쓰는 중이면 조금 뒤에
+  const ok = await answerOne(m, pick);
+  if (ok) queueAnswer(1500); // 다음 것
+}
+async function answerOne(m, pick) {
+  const qs = pendingQuestions(m.body, m.asked).slice(0, 3);
+  if (!qs.length) return false;
+  const ctl = new AbortController(), now = new Date(), tz = userTz();
+  answering = { memo: m, ctl };
+  if (m === cur) renderAuto();
+  const hits = searchMemos(all.filter((x) => x !== m), qs.map((q) => q.q).join(" "), now, { limit: 4, index: brainIdx });
+  const plain = async () => ({ text: await complete(pick.provider, cfg(pick.provider), pick.model, buildAnswerPrompt(qs, m.body, hits, now, { web: false, tz }), ctl.signal, { json: false, fast: true }), sources: [], searched: false });
+  let res = null, failed = "";
+  try {
+    if (S.smart.web && webCapable(pick.provider)) {
+      try { res = await completeWeb(pick.provider, cfg(pick.provider), pick.model, buildAnswerPrompt(qs, m.body, hits, now, { web: true, tz }), ctl.signal, { fast: true, tz }); }
+      catch (e) { if (e && e.code === "noweb") res = await plain(); else throw e; } // 이 모델·키가 웹 검색을 안 받으면 검색 없이
+    } else res = await plain();
+  } catch (e) {
+    const code = e && e.code;
+    answering = null;
+    if (m === cur) renderAuto();
+    if (code === "auth" || code === "rate" || code === "notfound") {
+      ansStop = e.message || "질문 답하기를 멈췄어요";
+      renderSmart();
+      if (m === cur) toast(`질문에 답하지 못했어요. ${ansStop}`, { label: "설정", run: goSettings });
+      return false;
+    }
+    if (code === "network" || code === "cancelled") return false; // 다음에 저장할 때 다시
+    failed = (e && e.message) || "답을 받지 못했어요";
+  }
+  const blocks = res ? readAnswers(res.text, qs.length).map((t) => answerBlock(t, res.searched ? res.sources : [])) : [];
+  // 답을 넣는 동안 쓰고 있으면 손을 뗄 때까지 기다린다 (1분까지)
+  for (let k = 0; k < 40 && holdAnswer(m); k++) await new Promise((r) => setTimeout(r, 1500));
+  answering = null;
+  // 같은 질문은 한 번만: 답을 못 받았거나 지워도 다시 묻지 않는다 (네트워크 문제는 위에서 빠졌다)
+  m.asked = [...(m.asked || []), ...qs.map((q) => q.key)].slice(-60);
+  if (!all.includes(m)) return true; // 그새 지운 메모
+  let put = 0;
+  if (blocks.some(Boolean) && !holdAnswer(m)) {
+    if (m === cur) {
+      const old = ta.value, next = insertAnswers(old, qs, blocks);
+      if (next !== old) {
+        let a = 0;
+        while (a < old.length && a < next.length && old[a] === next[a]) a++;
+        let b = 0;
+        while (b < old.length - a && b < next.length - a && old[old.length - 1 - b] === next[next.length - 1 - b]) b++;
+        ta.setRangeText(next.slice(a, next.length - b), a, old.length - b, "preserve"); // 커서는 그대로
+        cur.body = ta.value;
+        put = 1;
+        analyze();
+        renderMeta();
+      }
+    } else {
+      const next = insertAnswers(m.body, qs, blocks);
+      if (next !== m.body) { m.body = next; put = 1; }
+    }
+  }
+  try { await memos.put(m); } catch { /* 다음 저장 때 */ }
+  if (put) { queueFile(() => writeFile(m)); pushWidget(); refreshSide(); if (!$("#view-list").hidden) renderList(); }
+  if (m === cur) renderAuto();
+  if (failed && m === cur) toast(`질문에 답하지 못했어요. ${failed}`);
+  else if (put && m !== cur) toast(`'${cardTitle(m)}' 메모의 질문에 답을 달았어요`, { label: "보기", run: () => openMemo(m) });
+  return true;
+}
+// 키가 없어서 자동 기능을 못 할 때 메모 아래에 알릴 말 (없으면 "")
+function noKeyNote(m) {
+  if (!m || !S.smart.keyHint || pickLight() || !isSaved(m)) return "";
+  if (wantsAnswer(m)) return "AI 키가 없어서 질문에 답하지 못했어요.";
+  if (S.smart.tidy && needsTidy(m, S.smart.since)) return "AI 키가 없어서 자동 정리를 건너뛰었어요.";
+  return "";
+}
+
 // 메모 아래 작은 줄: 자동 정리 결과
 function renderAuto() {
   const row = $("#auto-row");
   row.replaceChildren();
   if (!cur) { row.hidden = true; return; }
+  if (answering && answering.memo === cur) { row.append(el("span", "lead", "AI가 질문에 답하는 중…")); row.hidden = false; return; }
   if (tidying && tidying.memo === cur) { row.append(el("span", "lead", "AI가 정리하는 중…")); row.hidden = false; return; }
+  const nk = noKeyNote(cur);
+  if (nk) {
+    row.append(el("span", "lead", nk));
+    const go = el("button", "chip mini", "키 넣기"); go.type = "button"; go.addEventListener("click", goSettings);
+    const off = el("button", "chip mini", "그만 보기"); off.type = "button";
+    off.addEventListener("click", () => { S.smart.keyHint = false; saveSettings(); renderAuto(); renderSmart(); toast("설정 → 똑똑한 AI에서 다시 켤 수 있어요"); });
+    row.append(go, off);
+    row.hidden = false;
+    return;
+  }
   const a = cur.auto;
   if (!a || !(a.title || (a.tags || []).length || (a.todos || []).length || (a.events || []).length) || FM.test(cur.body)) { row.hidden = true; return; }
   row.append(el("span", "lead", "AI 정리"));
@@ -2125,7 +2233,7 @@ function openAuto() {
   $("#auto-events-h").hidden = !events.length;
   $("#auto-events").replaceChildren(...events.map((e) => { const li = el("li"); li.append(el("span", "grow", eventLine(e)), calButton(e)); return li; }));
   $("#auto-todo-in").hidden = !missingTodos(cur).length;
-  say($("#auto-msg"), a.at ? `${whenText(a.at)}에 정리${a.h && a.h !== hashOf(cur.body) ? " · 그 뒤에 메모가 바뀌어서 곧 다시 정리해요" : ""}` : "");
+  say($("#auto-msg"), a.at ? `${whenText(a.at)}에 정리${a.h && a.h !== tidyHash(cur.body) ? " · 그 뒤에 메모가 바뀌어서 곧 다시 정리해요" : ""}` : "");
   openSheet("auto-sheet");
 }
 $("#auto-close").addEventListener("click", closeSheet);
@@ -2150,7 +2258,7 @@ $("#auto-again").addEventListener("click", async () => {
 });
 $("#auto-clear").addEventListener("click", async () => {
   // 지우면 이 글 그대로인 동안은 다시 정리하지 않는다
-  cur.auto = { h: hashOf(cur.body), at: Date.now() };
+  cur.auto = { h: tidyHash(cur.body), at: Date.now() };
   closeSheet();
   renderAuto();
   if (isSaved(cur)) { await memos.put(cur).catch(() => {}); queueFile(() => writeFile(cur)); }
@@ -2356,6 +2464,15 @@ function renderSmart() {
   $("#smart-tidy").checked = Boolean(S.smart.tidy);
   $("#smart-related").checked = Boolean(S.smart.related);
   $("#smart-review").checked = Boolean(S.smart.review);
+  $("#smart-answer").checked = Boolean(S.smart.answer);
+  $("#smart-web").checked = Boolean(S.smart.web);
+  $("#smart-web").disabled = !S.smart.answer;
+  $("#smart-keyhint").checked = Boolean(S.smart.keyHint);
+  const ap = pickLight();
+  $("#answer-note").textContent = ansStop ? `질문 답하기를 잠시 멈췄어요: ${ansStop}`
+    : !ap ? "AI 키를 넣어야 답해요."
+    : S.smart.web && !webCapable(ap.provider) ? `지금 쓰는 ${shortLabel(ap.provider)}는 웹 검색을 못 해서, 날씨처럼 메모 밖 정보는 답하지 못해요.` : "";
+  $("#answer-note").hidden = !$("#answer-note").textContent;
   const old = S.smart.tidy ? all.filter((m) => needsTidy(m, 0) && !needsTidy(m, S.smart.since)).length : 0;
   $("#tidy-old-wrap").hidden = !old && !tidyStop;
   $("#tidy-old").hidden = !old;
@@ -2368,6 +2485,14 @@ $("#smart-tidy").addEventListener("change", (e) => {
 });
 $("#smart-related").addEventListener("change", (e) => { S.smart.related = e.target.checked; saveSettings(); renderRelated(); });
 $("#smart-review").addEventListener("change", (e) => { S.smart.review = e.target.checked; saveSettings(); });
+$("#smart-answer").addEventListener("change", (e) => {
+  S.smart.answer = e.target.checked;
+  // 다시 켜면 그때부터 고친 메모의 질문에만 답한다
+  if (S.smart.answer) { S.smart.answerSince = Date.now(); ansStop = ""; } else clearTimeout(ansTimer);
+  saveSettings(); renderSmart();
+});
+$("#smart-web").addEventListener("change", (e) => { S.smart.web = e.target.checked; saveSettings(); renderSmart(); });
+$("#smart-keyhint").addEventListener("change", (e) => { S.smart.keyHint = e.target.checked; saveSettings(); renderAuto(); });
 $("#tidy-old").addEventListener("click", () => {
   if (!pickLight()) { toast("AI 회사 키를 먼저 넣어 주세요"); return; }
   S.smart.since = 1; // 예전 메모까지 모두
@@ -2379,7 +2504,7 @@ $("#tidy-old").addEventListener("click", () => {
 
 // ======================= 나갈 때 저장
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) { queueTidy(4000); setTimeout(maybeNudge, 800); }
+  if (!document.hidden) { queueAnswer(3000); queueTidy(4000); setTimeout(maybeNudge, 800); }
   if (document.hidden) {
     flushSave();
     if (listening) say($("#memo-msg"), "화면을 벗어나면 받아쓰기가 멈출 수 있어요.");
@@ -2430,6 +2555,7 @@ async function init() {
     $("#stt-browser-label").innerHTML = "휴대폰 음성 인식 <small>무료. 말하는 동안 바로 글자가 들어가요. 멈추기 전까지 계속 들어요.</small>";
   }
   const started = await native.init({ onAction: nativeAction, onBack: nativeBack });
+  queueAnswer(5000);
   queueTidy(6000);
   if (shared || started) return;
   setTimeout(maybeNudge, 1500);

@@ -408,6 +408,8 @@ function result(line, body, shown, text, sym, apply = true) {
 export function detectLine(line, ctx) {
   const out = { marks: [], ghost: null, warn: false, chips: [], claims: [], ai: null };
   if (!line.trim()) return out;
+  // AI가 ?질문 아래에 단 답('> ...'): 옅게 칠해 내 글과 구분만 한다
+  if (/^\s*>/.test(line)) { out.marks.push([line.search(/\S/), line.length, "ans"]); return out; }
   const ai = parseAiLine(line);
   if (ai) {
     out.ai = ai;

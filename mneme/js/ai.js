@@ -247,6 +247,84 @@ export async function complete(pid, cfg, model, prompt, signal, { json = true, o
   });
 }
 
+// ---- 웹 검색을 붙여 한 번 묻기 (메모의 ?질문 답하기). 되는 회사: Claude, Gemini, OpenAI, OpenRouter
+// 돌려주는 것: { text, sources: [주소나 사이트 이름], searched: 실제로 찾아봤는지 }
+// 이 모델·키에서 웹 검색을 받지 않으면(400) ApiError("noweb") → 부르는 쪽이 검색 없이 다시 묻는다
+export const WEB_PIDS = ["anthropic", "gemini", "openai", "openrouter"];
+export const webCapable = (pid) => WEB_PIDS.includes(pid);
+// Claude 4.6 뒤 모델은 새 웹 검색(결과를 걸러 읽기), 그 앞 모델은 기본 웹 검색
+const NEW_WEB = /^claude-(fable|mythos|opus-5|sonnet-5|haiku-5|opus-4-[6-9]|sonnet-4-[6-9])/;
+const uniq = (a) => [...new Set(a.filter(Boolean))];
+export async function completeWeb(pid, cfg, model, prompt, signal, { fast = false, tz = "" } = {}) {
+  const p = PROVIDERS[pid], label = p.label;
+  if (!webCapable(pid)) throw new ApiError("noweb", `${label}는 웹 검색을 못 해요`);
+  const extra = fast ? fastParams(pid, model) : {};
+  const noweb = (e) => {
+    if (e && (e.code === "http400" || (pid === "openai" && e.code === "notfound"))) throw new ApiError("noweb", e.message);
+    throw e;
+  };
+  try {
+    if (p.kind === "anthropic") {
+      const fallback = FALLBACK_MODELS.test(model);
+      const headers = anthropicHeaders(cfg, fallback ? { "anthropic-beta": "server-side-fallback-2026-07-01" } : {});
+      const tool = { type: NEW_WEB.test(model) ? "web_search_20260318" : "web_search_20250305", name: "web_search", max_uses: 3, ...(tz ? { user_location: { type: "approximate", timezone: tz } } : {}) };
+      return await tryFast(extra, async (more) => {
+        const messages = [{ role: "user", content: prompt }];
+        let blocks = [];
+        for (let k = 0; k < 4; k++) {
+          const body = { model, max_tokens: 4000, messages, tools: [tool], ...more };
+          if (fallback) body.fallbacks = "default";
+          const j = await (await call(`${cfg.base}/messages`, { method: "POST", headers, body: JSON.stringify(body), signal }, label)).json();
+          if (j.stop_reason === "refusal") throw new ApiError("refused", "Claude가 이 질문에 답하지 않았어요.");
+          blocks = blocks.concat(j.content || []);
+          if (j.stop_reason !== "pause_turn") break;
+          messages.push({ role: "assistant", content: j.content || [] }); // 검색이 길어져 잠시 멈춘 것: 이어서
+        }
+        const text = blocks.filter((b) => b.type === "text").map((b) => b.text).join("");
+        const cited = blocks.flatMap((b) => (b.type === "text" && b.citations) || []).map((c) => c.url);
+        const found = blocks.filter((b) => b.type === "web_search_tool_result" && Array.isArray(b.content)).flatMap((b) => b.content.map((r) => r.url));
+        return { text, sources: uniq(cited.length ? cited : found), searched: blocks.some((b) => b.type === "server_tool_use") };
+      });
+    }
+    if (p.kind === "gemini") {
+      return await tryFast(extra, async (more) => {
+        const body = { contents: [{ role: "user", parts: [{ text: prompt }] }], tools: [{ google_search: {} }], ...(Object.keys(more).length ? { generationConfig: more } : {}) };
+        const j = await (await call(`${cfg.base}/models/${encodeURIComponent(model)}:generateContent`, {
+          method: "POST", headers: { "x-goog-api-key": cfg.key, "content-type": "application/json" }, body: JSON.stringify(body), signal,
+        }, label)).json();
+        const cand = ((j && j.candidates) || [])[0];
+        if (!cand) throw new ApiError("refused", "Gemini가 답을 주지 않았어요.");
+        const text = ((cand.content || {}).parts || []).filter((x) => !x.thought).map((x) => x.text || "").join("");
+        const g = cand.groundingMetadata || {};
+        // Gemini가 주는 주소는 구글을 거쳐 가는 긴 주소라 사이트 이름만 쓴다
+        const sources = uniq((g.groundingChunks || []).map((c) => c.web && (c.web.title || "")));
+        return { text, sources, searched: Boolean((g.webSearchQueries || []).length || sources.length) };
+      });
+    }
+    if (pid === "openai") {
+      // 웹 검색은 Responses API로
+      const more = extra.reasoning_effort ? { reasoning: { effort: extra.reasoning_effort } } : {};
+      return await tryFast(more, async (m2) => {
+        const body = { model, input: prompt, tools: [{ type: "web_search" }], ...m2 };
+        const j = await (await call(`${cfg.base}/responses`, { method: "POST", headers: bearer(cfg), body: JSON.stringify(body), signal }, label)).json();
+        const parts = (j.output || []).filter((o) => o.type === "message").flatMap((o) => o.content || []).filter((c) => c.type === "output_text");
+        const text = parts.map((c) => c.text || "").join("");
+        const sources = uniq(parts.flatMap((c) => c.annotations || []).filter((a) => a.type === "url_citation").map((a) => a.url));
+        return { text, sources, searched: (j.output || []).some((o) => o.type === "web_search_call") };
+      });
+    }
+    // OpenRouter: 웹 플러그인
+    return await tryFast(extra, async (more) => {
+      const body = { model, messages: [{ role: "user", content: prompt }], plugins: [{ id: "web", max_results: 3 }], ...more };
+      const j = await (await call(`${cfg.base}/chat/completions`, { method: "POST", headers: bearer(cfg), body: JSON.stringify(body), signal }, label)).json();
+      const msg = (((j.choices || [])[0] || {}).message) || {};
+      const text = Array.isArray(msg.content) ? msg.content.map((c) => c.text || "").join("") : msg.content || "";
+      const sources = uniq((msg.annotations || []).filter((a) => a.type === "url_citation").map((a) => (a.url_citation || {}).url));
+      return { text, sources, searched: sources.length > 0 };
+    });
+  } catch (e) { return noweb(e); }
+}
+
 export function parseJsonLoose(text) {
   const t = String(text || "").trim();
   try { return JSON.parse(t); } catch { /* 다음 방법 */ }
