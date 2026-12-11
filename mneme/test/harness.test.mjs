@@ -2,7 +2,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { looksLikeTerm, harnessFor, questionKind, freeHarness, harnessLines, HARNESS } from "../js/harness.js";
-import { AI_PRESETS, parseAiLine } from "../js/smart.js";
+import { AI_PRESETS, parseAiLine, aiHelpText, aiCompletion } from "../js/smart.js";
+import { findDates } from "../js/dates.js";
+import { analyzeMemo } from "../js/calc.js";
 import { buildAskPrompt } from "../js/ai.js";
 
 const preset = (key) => AI_PRESETS.find((p) => p.key === key);
@@ -25,12 +27,13 @@ test("@설명은 낱말이면 전자사전, 문장이면 백과사전 꼴", () =
 
 test("@명령마다 하네스가 있고 꼴이 서로 다르다", () => {
   const seen = new Set();
-  for (const p of AI_PRESETS) {
+  const asks = AI_PRESETS.filter((p) => p.mode !== "local");
+  for (const p of asks) {
     const h = harnessFor(p, p.arg || "");
     assert.ok(h && h.role && Array.isArray(h.format) && h.format.length, `${p.key} 하네스`);
     seen.add(h.format.join("|"));
   }
-  assert.ok(seen.size >= AI_PRESETS.length - 1, "프리셋마다 답의 꼴이 거의 다 달라야 한다");
+  assert.ok(seen.size >= asks.length - 1, "프리셋마다 답의 꼴이 거의 다 달라야 한다");
   for (const k of ["사전", "비교", "장단점", "퀴즈", "답장", "태그"]) assert.ok(preset(k), `@${k}`);
 });
 
@@ -55,4 +58,55 @@ test("@ 프롬프트에 역할·답의 꼴·본보기가 들어간다", () => {
   assert.match(p, /표제어/);
   const free = buildAskPrompt(parseAiLine("@김치찌개 어떻게 끓여?"), "", new Date(2026, 11, 11));
   assert.ok(free.includes("[답의 꼴]"));
+});
+
+test("새 @명령들도 하네스가 따로 있다", () => {
+  for (const k of ["한줄", "쉽게", "키워드", "체크리스트", "계획", "회의록", "일기", "블로그", "SNS", "발표", "개요", "암기", "반론", "결정", "이름", "말투", "줄이기", "영작", "예문", "유의어", "어원", "한자", "레시피", "가계부", "코드"]) {
+    const p = preset(k);
+    assert.ok(p, `@${k}`);
+    assert.equal(harnessFor(p, p.arg || "글"), HARNESS[k], `@${k} 하네스`);
+  }
+});
+
+test("@도움은 AI 없이 @명령 목록을 넣는다", () => {
+  const ai = parseAiLine("@도움");
+  assert.equal(ai.preset.mode, "local");
+  const help = aiHelpText();
+  assert.match(help, /^- @설명/m);
+  assert.match(help, /@가계부/);
+  assert.match(help, /메모 전체를 고침/);
+  for (const line of help.split("\n")) assert.equal(parseAiLine(line), null, line);
+});
+
+test("@sns 처럼 대소문자가 달라도 읽힌다", () => {
+  assert.equal(parseAiLine("@sns 새 카페 오픈")?.preset?.key, "SNS");
+  assert.ok(aiCompletion("@sn"));
+});
+
+test("자유 질문: 글쓰기·목록 종류를 가린다", () => {
+  assert.equal(questionKind("생일 축하 문구 써줘"), "글쓰기");
+  assert.equal(questionKind("주말에 할 일 5가지"), "목록");
+  assert.equal(questionKind("몇 가지 아이디어 줘"), "목록");
+  assert.notEqual(questionKind("이사 전에 무엇을 준비해야 해"), "정의");
+  assert.equal(questionKind("에펠탑 높이는 몇 미터야"), "사실");
+});
+
+test("@할일·@일정 본보기의 날짜를 앱이 알아본다", () => {
+  for (const k of ["할일", "일정", "계획"]) {
+    const ex = String(HARNESS[k].example || "");
+    assert.ok(findDates(ex).length > 0, `${k} 본보기 날짜`);
+    assert.doesNotMatch(ex, /\((월|화|수|목|금|토|일)\)/, `${k} 본보기에 요일 없음`);
+  }
+});
+
+test("@가계부 본보기는 앱의 합계로 더해진다", () => {
+  const r = analyzeMemo(HARNESS.가계부.example).at(-1);
+  assert.equal(r.total, true, "마지막 '합계' 줄이 합계로 읽힘");
+  assert.equal(r.value, 32300);
+});
+
+test("공통 규칙이 하네스의 꼴과 부딪치지 않는다", () => {
+  const p = buildAskPrompt(parseAiLine("@비교 아이폰 갤럭시"), "", new Date(2026, 11, 11));
+  assert.match(p, /\[답의 꼴\]을 그대로 따른다/);
+  assert.doesNotMatch(p, /제목\(#\) 꾸밈 금지/);
 });

@@ -334,19 +334,54 @@ export const AI_PRESETS = [
   { key: "장단점", desc: "장단점 따져 보기", mode: "add", ask: "{arg}의 장단점을 따져 줘.", arg: "위 메모의 계획", hint: "무엇의? (비우면 이 메모)" },
   { key: "퀴즈", desc: "외우기 문제", mode: "add", ask: "위 메모로 복습 문제를 내 줘. {arg}", arg: "" },
   { key: "태그", desc: "태그 달기", mode: "add", ask: "위 메모에 어울리는 태그를 달아 줘." },
-  { key: "계산", desc: "말로 하는 계산", mode: "add", ask: "다음을 계산해 줘: {arg}", arg: "위 메모의 숫자들", hint: "무엇을? (비우면 메모 숫자)" },
+  { key: "계산", desc: "말로 하는 계산", mode: "add", ask: "다음을 계산해 줘: {arg}", arg: "위 메모의 숫자들", hint: "무엇을? (비우면 메모 숫자)" },  { key: "한줄", desc: "한 줄 요약", mode: "add", ask: "위 메모를 한 문장으로 줄여 줘." },
+  { key: "쉽게", desc: "쉬운 말로 풀기", mode: "add", ask: "{arg}을(를) 아주 쉬운 말로 풀어 줘.", arg: "위 메모의 내용", hint: "무엇을? (비우면 이 메모)" },
+  { key: "키워드", desc: "핵심 낱말 뽑기", mode: "add", ask: "위 메모의 핵심 키워드를 뽑아 줘." },
+  { key: "체크리스트", desc: "빠뜨림 없는 점검표", mode: "add", ask: "{arg} 체크리스트를 만들어 줘.", arg: "위 메모에 맞는", hint: "무엇의? 예: 제주 여행 준비물" },
+  { key: "계획", desc: "단계·날짜로 계획 짜기", mode: "add", ask: "{arg}을(를) 이룰 단계별 계획을 짜 줘.", arg: "위 메모의 목표", hint: "무슨 목표? 언제까지?" },
+  { key: "회의록", desc: "회의 메모 → 회의록", mode: "edit", ask: "위 메모를 회의록 꼴로 바꾼 전체 글을 써 줘. {arg}", arg: "" },
+  { key: "일기", desc: "메모로 일기 쓰기", mode: "add", ask: "위 메모로 오늘 일기를 써 줘. {arg}", arg: "" },
+  { key: "블로그", desc: "블로그 글 초안", mode: "add", ask: "위 메모로 블로그 글 초안을 써 줘. {arg}", arg: "", hint: "누가 읽을 글? (비워도 돼요)" },
+  { key: "SNS", desc: "SNS 글·해시태그", mode: "add", ask: "위 메모로 SNS에 올릴 글을 써 줘. {arg}", arg: "" },
+  { key: "발표", desc: "발표 슬라이드·대본", mode: "add", ask: "위 메모로 발표 슬라이드 구성과 대본을 짜 줘. {arg}", arg: "", hint: "몇 분 발표? (비워도 돼요)" },
+  { key: "개요", desc: "글 목차 짜기", mode: "add", ask: "{arg}에 대한 글의 개요(목차)를 짜 줘.", arg: "위 메모", hint: "무슨 글? (비우면 이 메모)" },
+  { key: "암기", desc: "암기 카드", mode: "add", ask: "위 메모로 암기 카드를 만들어 줘. {arg}", arg: "" },
+  { key: "반론", desc: "허점·반대 의견", mode: "add", ask: "{arg}에 대한 반론과 보완책을 짚어 줘.", arg: "위 메모의 생각", hint: "무엇에? (비우면 이 메모)" },
+  { key: "결정", desc: "골라 주기", mode: "add", ask: "{arg} 가운데 무엇이 나을지 골라 줘.", arg: "위 메모의 선택지", hint: "무엇과 무엇? (비우면 메모 속 선택지)" },
+  { key: "이름", desc: "이름 짓기", mode: "add", ask: "{arg}의 이름 후보를 지어 줘.", arg: "위 메모의 대상", hint: "무엇의 이름?" },
+  { key: "말투", desc: "말투 바꾸기", mode: "edit", ask: "위 메모를 뜻은 그대로 두고 {arg}(으)로 바꾼 전체 글을 써 줘.", arg: "정중한 존댓말", hint: "어떤 말투? 예: 반말, 격식체 (비우면 존댓말)" },
+  { key: "줄이기", desc: "절반으로 줄이기", mode: "edit", ask: "위 메모를 중요한 내용만 남기고 절반 길이로 줄인 전체 글을 써 줘." },
+  { key: "영작", desc: "자연스러운 영어로", mode: "add", ask: "다음을 자연스러운 영어로 옮겨 줘: {arg}", arg: "위 메모의 마지막 문장", hint: "무엇을? (비우면 메모 마지막 문장)" },
+  { key: "예문", desc: "낱말 예문", mode: "add", ask: "{arg}의 예문을 보여 줘.", arg: "위 메모에서 가장 중요한 낱말", hint: "어떤 낱말?" },
+  { key: "유의어", desc: "비슷한말·반대말", mode: "add", ask: "{arg}의 비슷한말과 반대말을 알려 줘.", arg: "위 메모에서 가장 중요한 낱말", hint: "어떤 낱말?" },
+  { key: "어원", desc: "낱말의 뿌리", mode: "add", ask: "{arg}의 어원을 알려 줘.", arg: "위 메모에서 가장 중요한 낱말", hint: "어떤 낱말?" },
+  { key: "한자", desc: "한자 풀이", mode: "add", ask: "{arg}의 한자를 풀어 줘.", arg: "위 메모에서 가장 중요한 한자어", hint: "어떤 낱말?" },
+  { key: "레시피", desc: "요리법", mode: "add", ask: "{arg} 레시피를 알려 줘.", arg: "위 메모의 재료로 만들 수 있는 요리", hint: "무슨 요리? (비우면 메모 속 재료로)" },
+  { key: "가계부", desc: "쓴 돈 정리·합계", mode: "add", ask: "위 메모에서 돈 쓴 내역을 가계부로 정리해 줘." },
+  { key: "코드", desc: "코드 쓰기·설명", mode: "add", ask: "{arg}", arg: "위 메모의 코드를 설명해 줘", hint: "무엇을 하는 코드?" },
+  { key: "도움", desc: "@명령 모두 보기", mode: "local" },
 ];
+// '@도움': AI 없이 명령 목록을 그 자리에 적는다 (줄마다 '- @'로 시작해서 다시 명령으로 읽히지 않는다)
+export function aiHelpText() {
+  return [
+    "Mneme @명령 (메모에서 '@명령 덧붙일 말' 쓰고 엔터)",
+    ...AI_PRESETS.filter((p) => p.mode !== "local").map((p) => `- @${p.key} · ${p.desc}${p.mode === "edit" ? " (메모 전체를 고침)" : ""}`),
+    "- @아무 질문 · 질문의 종류(뜻·방법·추천·비교·이유…)에 맞춰 답해요",
+  ].join("\n");
+}
 // '@할'처럼 명령을 덜 쓴 줄 → 이어질 명령(@할일). 엔터를 치면 보내지 않고 명령을 채운다
 export function aiCompletion(line) {
   const m = /^\s*@([가-힣A-Za-z]+)$/.exec(line);
-  if (!m || AI_PRESETS.some((x) => x.key === m[1])) return null;
-  return AI_PRESETS.find((x) => x.key.startsWith(m[1])) || null;
+  const w = m ? m[1].toLowerCase() : "";
+  if (!m || AI_PRESETS.some((x) => x.key.toLowerCase() === w)) return null;
+  return AI_PRESETS.find((x) => x.key.toLowerCase().startsWith(w)) || null;
 }
 export function parseAiLine(line) {
   const m = /^\s*@\s*(.*)$/.exec(line);
   if (!m) return null;
   const body = m[1].trim();
-  const p = AI_PRESETS.find((x) => body === x.key || body.startsWith(x.key + " ") || body.startsWith(x.key + ":"));
+  const low = body.toLowerCase(); // 'sns'도 '@SNS'로
+  const p = AI_PRESETS.find((x) => { const k = x.key.toLowerCase(); return low === k || low.startsWith(k + " ") || low.startsWith(k + ":"); });
   if (p) {
     const arg = body.slice(p.key.length).replace(/^[\s:：]+/, "").trim();
     return { preset: p, arg, text: body };
@@ -380,6 +415,7 @@ export function detectLine(line, ctx) {
     out.claims.push([0, line.length]);
     const done = aiCompletion(line);
     if (done) out.ghost = `↵ @${done.key} · ${done.desc}`;
+    else if (ai.preset && ai.preset.mode === "local") out.ghost = `↵ ${ai.preset.desc}`;
     else if (ai.preset && !ai.arg && ai.preset.hint) out.ghost = ai.preset.hint;
     else if (ai.text) out.ghost = ctx.aiReady === false ? "AI 키를 넣으면 보낼 수 있어요" : "↵ AI에게 보내기";
     return out;

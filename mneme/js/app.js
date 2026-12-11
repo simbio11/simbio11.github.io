@@ -1,7 +1,7 @@
 // Mneme 화면 — 메모장, 목록, 설정. 엔진(계산·날짜·단어·AI·저장)을 화면에 잇는다.
 import { analyzeMemo, applyToLine, selectionStats } from "./calc.js";
 import { findDates, dateLabel, dateTag, dateGhost, eventTitle, googleCalendarUrl } from "./dates.js";
-import { detectLine, parseAiLine, aiCompletion, AI_PRESETS, slashMatches, tagsOf, todoCount, continueList } from "./smart.js";
+import { detectLine, parseAiLine, aiCompletion, aiHelpText, AI_PRESETS, slashMatches, tagsOf, todoCount, continueList } from "./smart.js";
 import { buildVocab, suggest, currentWord } from "./words.js";
 import {
   PROVIDERS, PIDS, shortLabel, fetchModels, complete, parseJsonLoose, transcribe,
@@ -479,7 +479,7 @@ ta.addEventListener("input", (e) => {
   const ps = v.lastIndexOf("\n", c - 2) + 1;
   const line = v.slice(ps, c - 1), ai = parseAiLine(line), done = aiCompletion(line);
   if (done) { e.stopImmediatePropagation(); replaceRange(ps, c, `@${done.key} `); return; }
-  if (!ai || !ai.text || !aiReady()) return;
+  if (!ai || !ai.text || (!aiReady() && !(ai.preset && ai.preset.mode === "local"))) return;
   e.stopImmediatePropagation();
   replaceRange(c - 1, c, "");
   sendAsk(lineAt(ps));
@@ -1175,6 +1175,8 @@ function sendAsk(i) {
   const line = lines[i] || "";
   const ai = parseAiLine(line);
   if (!ai || !ai.text) return;
+  // '@도움'처럼 AI 없이 되는 명령: 그 자리에 바로 적는다
+  if (ai.preset && ai.preset.mode === "local") { const ls = lineStart(i); replaceRange(ls, ls + line.length, aiHelpText()); return; }
   const pick = pickAsk();
   if (!pick) { toast("AI 회사 키를 넣으면 @로 시킬 수 있어요", { label: "설정", run: goSettings }); return; }
   if (pend) acceptPend();
