@@ -10,6 +10,7 @@ on:
     branches: [main]
     paths:
       - "mneme/**"
+      - "!mneme/download/**"
       - "mneme-desktop/**"
       - "!mneme-desktop/README.md"
       - ".github/workflows/mneme-desktop.yml"
@@ -109,7 +110,7 @@ jobs:
           if gh release view quickmemo-desktop -R "$REPO" >/dev/null 2>&1; then
             cat > old.md <<NOTES
           퀵메모의 새 이름은 **Mneme** 예요. 새 버전 ${V}은 아래에서 받으세요(메모는 그대로 이어져요).
-          https://simbio11.github.io/mneme-app/download/
+          https://simbio11.github.io/mneme/download/
           NOTES
             gh release edit quickmemo-desktop --title "퀵메모 → Mneme 컴퓨터 앱 $V" --notes-file old.md --latest=false -R "$REPO"
           fi

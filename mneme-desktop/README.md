@@ -16,7 +16,7 @@
 
 ## 받기
 
-- 안내 페이지: https://simbio11.github.io/mneme-app/download/
+- 안내 페이지: https://simbio11.github.io/mneme/download/
 - Windows 설치: https://github.com/simbio11/simbio11.github.io/releases/download/mneme-desktop/Mneme-Setup.exe
 - Windows 설치 없이: https://github.com/simbio11/simbio11.github.io/releases/download/mneme-desktop/Mneme-Portable.exe
 - Mac (Apple 칩): https://github.com/simbio11/simbio11.github.io/releases/download/mneme-desktop/Mneme-mac-arm64.dmg

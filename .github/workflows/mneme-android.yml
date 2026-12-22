@@ -10,6 +10,7 @@ on:
       - "mneme/**"
       - "mneme-app/**"
       - "!mneme-app/download/**"
+      - "!mneme/download/**"
       - "!mneme-app/README.md"
       - ".github/workflows/mneme-android.yml"
   workflow_dispatch:

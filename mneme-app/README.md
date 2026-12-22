@@ -21,7 +21,7 @@
 `main`에 `mneme/`나 `mneme-app/`이 바뀌어 올라가면 GitHub Actions(`.github/workflows/mneme-android.yml`)가 APK와 AAB를 만들어 릴리스에 올려요.
 
 - 최신 APK: https://github.com/simbio11/simbio11.github.io/releases/latest/download/mneme.apk
-- 받기 안내: https://simbio11.github.io/mneme-app/download/
+- 받기 안내: https://simbio11.github.io/mneme/download/
   - 안드로이드에서 열면 바로 APK를 받아요.
   - 컴퓨터에서 열면 Windows·Mac 앱을 안내해요.
 - 컴퓨터 앱: `mneme-desktop/` 참고

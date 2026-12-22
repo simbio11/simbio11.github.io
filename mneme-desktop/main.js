@@ -11,6 +11,7 @@ const path = require("node:path");
 const fs = require("node:fs");
 const { pathToFileURL } = require("node:url");
 const folderFs = require("./folder.js");
+const updates = require("./update.js");
 
 const HOST = "quickmemo"; // 예전 이름 그대로 (메모가 이 주소에 묶여 있다)
 const ORIGIN = `app://${HOST}`;
@@ -18,8 +19,8 @@ const WEB = path.join(__dirname, "www");
 const IS_MAC = process.platform === "darwin";
 const HOTKEY = "Control+Alt+M";
 const HOTKEY_LABEL = IS_MAC ? "⌃ + ⌥ + M" : "Ctrl + Alt + M";
-const DOWNLOAD = "https://simbio11.github.io/mneme-app/download/";
-const RELEASE_API = "https://api.github.com/repos/simbio11/simbio11.github.io/releases/tags/mneme-desktop";
+// 받기 안내는 웹 앱과 같은 곳(/mneme/download/)에 둔다: Mneme가 자기 저장소로 옮겨 가도 주소가 그대로다
+const DOWNLOAD = "https://simbio11.github.io/mneme/download/";
 const NAME = "Mneme";
 
 // 이름이 퀵메모였을 때 쓰던 데이터 폴더(메모·설정·알림)가 있으면 그것을 그대로 쓴다
@@ -347,24 +348,14 @@ function registerHotkey() {
   try { hotkeyOk = globalShortcut.register(HOTKEY, newMemo); } catch { hotkeyOk = false; }
 }
 
-// ---- 새 버전 알림 (하루에 한 번만 확인)
-function newer(a, b) {
-  const x = String(a).split(".").map(Number), y = String(b).split(".").map(Number);
-  for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); }
-  return false;
-}
+// ---- 새 버전 알림 (하루에 한 번만 확인, 새 저장소·예전 저장소 둘 다 본다: update.js)
 async function checkUpdate() {
   if (!app.isPackaged) return;
   const p = prefs();
   if (p.updateCheckedAt && Date.now() - p.updateCheckedAt < 864e5) return;
   setPref("updateCheckedAt", Date.now());
-  try {
-    const res = await net.fetch(RELEASE_API, { headers: { Accept: "application/vnd.github+json" } });
-    if (!res.ok) return;
-    const rel = await res.json();
-    const m = /(\d+\.\d+\.\d+)/.exec(`${rel.name || ""} ${rel.body || ""}`);
-    if (m && newer(m[1], app.getVersion())) notify(`${NAME} 새 버전이 나왔어요`, `${m[1]} (지금 ${app.getVersion()}) · 눌러서 받기`, () => openExternal(DOWNLOAD));
-  } catch { /* 인터넷이 없으면 다음에 */ }
+  const v = await updates.latestVersion((url, opts) => net.fetch(url, opts));
+  if (v && updates.newer(v, app.getVersion())) notify(`${NAME} 새 버전이 나왔어요`, `${v} (지금 ${app.getVersion()}) · 눌러서 받기`, () => openExternal(DOWNLOAD));
 }
 
 function debounce(fn, ms) { let t = null; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
